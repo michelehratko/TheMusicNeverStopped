@@ -2,16 +2,36 @@
 let venues = [];
 let activeView = "default";
 let mapboxMap = null;
+let mapboxMapReady = false;
 let venueMapMarkers = [];
-const sanFranciscoMapEdges = { south: 37.708, north: 37.811 };
+let selectedMap2VenueMarker = null;
+const sanFranciscoMapEdges = { south: 37.695, north: 37.811 };
+const map2SanFranciscoMapEdges = { ...sanFranciscoMapEdges, south: 37.7 };
+const map2MinimumZoom = 12.75;
+// Keep numbering independent of venues.json order.
+const map2VenueNumberOrder = [
+  "the-saloon", "ruth-williams", "bandshell", "savoy-tivoli", "6", "cafe-du-nord", "8", "9", "10", "11",
+  "12", "13", "14", "15", "16", "17", "18", "19", "20", "21",
+  "22", "23", "24", "25", "7", "26", "27", "29", "28", "30",
+  "33", "32", "31", "34", "36", "35", "37", "38", "39", "40",
+  "42", "41", "43", "45", "44", "47", "46", "48", "49", "51",
+  "52", "50", "53", "54", "56", "55", "57", "58", "69", "60",
+  "59", "61", "64", "62", "63", "65", "66", "68", "67", "71",
+  "70", "72", "74", "75", "73", "77", "78", "76", "79", "82",
+  "80", "81", "83", "84", "85", "86", "90", "87", "88", "89",
+  "94", "92", "91", "93", "95", "97", "96", "100", "99", "98",
+  "104", "102", "101", "103", "105", "107", "106", "108", "109", "110"
+];
+const map2VenueNumbers = new Map(map2VenueNumberOrder.map((id, index) => [id, index + 1]));
 
 function clearVenueMapMarkers() {
   venueMapMarkers.forEach(marker => marker.remove());
   venueMapMarkers = [];
+  selectedMap2VenueMarker = null;
 }
 
-function placeVenueCardsOnMap() {
-  if (!mapboxMap) {
+function placeVenueMarkersOnMap() {
+  if (!mapboxMap || !mapboxMapReady) {
     return;
   }
 
@@ -35,9 +55,48 @@ function placeVenueCardsOnMap() {
 
   cardsByCoordinate.forEach(group => {
     group.forEach(({ card, venue }, index) => {
-      const markerElement = document.createElement("div");
-      markerElement.className = "map-venue-marker";
-      markerElement.append(card);
+      let markerElement;
+      if (activeView === "map2") {
+        markerElement = document.createElement("button");
+        markerElement.type = "button";
+        markerElement.className = "map2-venue-marker";
+        markerElement.setAttribute("aria-label", `View ${venue.name || `venue ${venue.id}`}`);
+        markerElement.setAttribute("aria-pressed", "false");
+        const dot = document.createElement("span");
+        dot.className = "map2-venue-dot";
+        dot.setAttribute("aria-hidden", "true");
+        const label = document.createElement("span");
+        label.className = "map2-venue-label";
+        const venueNumber = map2VenueNumbers.get(String(venue.id));
+        if (venueNumber === undefined) {
+          console.warn("Venue has no Map 2 number:", venue.name || venue.id);
+        } else {
+          const number = document.createElement("span");
+          number.className = "map2-venue-number";
+          number.setAttribute("aria-hidden", "true");
+          number.textContent = String(venueNumber);
+          label.append(number);
+        }
+        const name = document.createElement("span");
+        name.className = "map2-venue-name";
+        name.textContent = venue.name || `Venue ${venue.id}`;
+        label.append(name);
+        markerElement.append(dot, label);
+        markerElement.addEventListener("click", () => {
+          if (selectedMap2VenueMarker) {
+            selectedMap2VenueMarker.classList.remove("is-selected");
+            selectedMap2VenueMarker.setAttribute("aria-pressed", "false");
+          }
+          selectedMap2VenueMarker = markerElement;
+          markerElement.classList.add("is-selected");
+          markerElement.setAttribute("aria-pressed", "true");
+          card.click();
+        });
+      } else {
+        markerElement = document.createElement("div");
+        markerElement.className = "map-venue-marker";
+        markerElement.append(card);
+      }
       const overlapOffset = (index - (group.length - 1) / 2) * 12;
 
       const marker = new mapboxgl.Marker({
@@ -47,19 +106,23 @@ function placeVenueCardsOnMap() {
       })
         .setLngLat([venue.longitude, venue.latitude])
         .addTo(mapboxMap);
+      if (activeView === "map2") {
+        marker.getElement().setAttribute("role", "button");
+      }
       venueMapMarkers.push(marker);
     });
   });
 }
 
 function constrainMapToSanFrancisco() {
+  const mapEdges = activeView === "map2" ? map2SanFranciscoMapEdges : sanFranciscoMapEdges;
   const center = mapboxMap.getCenter();
   const visibleBounds = mapboxMap.getBounds();
-  let southLimit = sanFranciscoMapEdges.south + center.lat - visibleBounds.getSouth();
-  let northLimit = sanFranciscoMapEdges.north - visibleBounds.getNorth() + center.lat;
+  let southLimit = mapEdges.south + center.lat - visibleBounds.getSouth();
+  let northLimit = mapEdges.north - visibleBounds.getNorth() + center.lat;
 
   if (southLimit > northLimit) {
-    const midpoint = (sanFranciscoMapEdges.south + sanFranciscoMapEdges.north) / 2;
+    const midpoint = (mapEdges.south + mapEdges.north) / 2;
     southLimit = midpoint - 0.000001;
     northLimit = midpoint + 0.000001;
   }
@@ -89,15 +152,17 @@ function initializeMapboxMap() {
   mapboxMap = new mapboxgl.Map({
     container: "map",
     style: `https://api.mapbox.com/styles/v1/mhrat/cmwirwb2o01p801s1awfs18r1?access_token=${mapboxAccessToken}&fresh=true`,
-    center: [-122.4194, 37.78],
+    center: [-122.4194, 37.745],
     zoom: 13,
     minZoom: 13
   });
   mapboxMap.once("load", () => {
+    mapboxMapReady = true;
+    mapboxMap.setMinZoom(activeView === "map2" ? map2MinimumZoom : 13);
     mapboxMap.panBy([-250, 0], { duration: 0 });
     constrainMapToSanFrancisco();
-    if (activeView === "map") {
-      placeVenueCardsOnMap();
+    if (activeView === "map" || activeView === "map2") {
+      placeVenueMarkersOnMap();
     }
   });
   mapboxMap.on("resize", constrainMapToSanFrancisco);
@@ -115,7 +180,8 @@ function scatterCards() {
   const cards = document.querySelectorAll(".venue-card");
 
   if (!wall || wall.classList.contains("timeline-view") || wall.classList.contains("list-view") ||
-      wall.classList.contains("map-view") || wall.classList.contains("spotlights-view") || cards.length === 0) {
+      wall.classList.contains("map-view") || wall.classList.contains("map2-view") ||
+      wall.classList.contains("spotlights-view") || cards.length === 0) {
     return;
   }
 
@@ -477,6 +543,18 @@ function spotlightStatus(venue) {
   return null;
 }
 
+function updateMap2MarkerVisibility() {
+  const wall = document.querySelector(".poster-wall");
+  const map2Active = activeView === "map2";
+  const showDots = document.getElementById("map2-dots-toggle").checked;
+  const showLabels = document.getElementById("map2-labels-toggle").checked;
+  const showNumbers = document.getElementById("map2-numbers-toggle").checked;
+  wall.classList.toggle("map2-dots-hidden", map2Active && !showDots);
+  wall.classList.toggle("map2-labels-hidden", map2Active && !showLabels);
+  wall.classList.toggle("map2-numbers-visible", map2Active && showNumbers);
+  wall.classList.toggle("map2-markers-hidden", map2Active && !showDots && !showLabels);
+}
+
 function setView(view) {
   clearVenueMapMarkers();
   activeView = view;
@@ -485,9 +563,19 @@ function setView(view) {
   wall.classList.toggle("capacity-view", view === "capacity");
   wall.classList.toggle("list-view", view === "list");
   wall.classList.toggle("map-view", view === "map");
+  wall.classList.toggle("map2-view", view === "map2");
+  updateMap2MarkerVisibility();
+  document.getElementById("map2-display-controls").hidden = view !== "map2";
   wall.classList.toggle("spotlights-view", view === "spotlights");
-  wall.style.minHeight = view === "map" ? "calc(100vh - 64px)" : "100vh";
-  ["default", "timeline", "capacity", "list", "map", "spotlights"].forEach(name => {
+  wall.style.minHeight = view === "map2" ? "calc(103.5vh - 57.6px)"
+    : view === "map" ? "calc(100vh - 64px)" : "100vh";
+  if (mapboxMap) {
+    mapboxMap.setMinZoom(view === "map2" ? map2MinimumZoom : 13);
+  }
+  if (mapboxMap && mapboxMapReady && (view === "map" || view === "map2")) {
+    constrainMapToSanFrancisco();
+  }
+  ["default", "timeline", "capacity", "list", "map", "map2", "spotlights"].forEach(name => {
     const link = document.getElementById(`${name}-view`);
     if (name === view) link.setAttribute("aria-current", "true");
     else link.removeAttribute("aria-current");
@@ -510,17 +598,20 @@ function setView(view) {
       ? [...filtered].sort((a, b) => (a.name || "").localeCompare(b.name || ""))
       : filtered;
   renderCards(sorted, view);
-  if (view === "map") {
+  if (view === "map" || view === "map2") {
     initializeMapboxMap();
-    placeVenueCardsOnMap();
+    placeVenueMarkersOnMap();
   }
 }
 
-["default", "timeline", "capacity", "list", "map", "spotlights"].forEach(view => {
+["default", "timeline", "capacity", "list", "map", "map2", "spotlights"].forEach(view => {
   document.getElementById(`${view}-view`).addEventListener("click", () => setView(view));
 });
 document.getElementById("wall-link").addEventListener("click", () => setView("default"));
-if (activeView === "map") {
+["map2-dots-toggle", "map2-labels-toggle", "map2-numbers-toggle"].forEach(id => {
+  document.getElementById(id).addEventListener("change", updateMap2MarkerVisibility);
+});
+if (activeView === "map" || activeView === "map2") {
   initializeMapboxMap();
 }
 
