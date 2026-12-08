@@ -219,6 +219,7 @@ function initializeMapboxMap() {
 function scatterCards() {
   const wall = document.querySelector(".poster-wall");
   const cards = document.querySelectorAll(".venue-card");
+  wall?.style.removeProperty("--poster-layout-height");
 
   if (!wall || wall.classList.contains("timeline-view") || wall.classList.contains("list-view") ||
       wall.classList.contains("map-view") || wall.classList.contains("map2-view") ||
@@ -241,7 +242,7 @@ function scatterCards() {
   const rowCount = Math.ceil(cards.length / columnCount);
   const neededHeight = margin * 2 + cardHeight + (rowCount - 1) * rowPitch + 36;
 
-  wall.style.minHeight = `${Math.max(window.innerHeight * 1.5, neededHeight)}px`;
+  wall.style.setProperty("--poster-layout-height", `${neededHeight}px`);
   const columnStep = columnCount > 1
     ? (availableWidth - cardWidth) / (columnCount - 1)
     : 0;
@@ -509,6 +510,7 @@ toggle.addEventListener("click", () => {
 });
 
 close.addEventListener("click", () => setNavOpen(false));
+if (window.matchMedia("(max-width: 700px)").matches) setNavOpen(false);
 
 // Treat capacity ranges such as "75,000+" as their stated lower bound.
 function capacityNumber(value) {
@@ -587,7 +589,7 @@ function layoutCapacity(wall, cards) {
     card.style.left = `${best.x}px`;
     card.style.top = `${best.y}px`;
   });
-  wall.style.minHeight = `${canvasHeight}px`;
+  wall.style.setProperty("--poster-layout-height", `${canvasHeight}px`);
 }
 
 function spotlightExcerpt(description = "") {
@@ -634,8 +636,7 @@ function setView(view) {
   const map2Controls = document.getElementById("map2-display-controls");
   if (map2Controls) map2Controls.hidden = view !== "map2";
   wall.classList.toggle("spotlights-view", view === "spotlights");
-  wall.style.minHeight = view === "map2" ? "calc(103.5vh - 57.6px)"
-    : view === "map" ? "calc(100vh - 64px)" : "100vh";
+  wall.style.removeProperty("--poster-layout-height");
   if (mapboxMap) {
     mapboxMap.setMinZoom(view === "map2" ? map2MinimumZoom : getMapMinimumZoom());
   }
