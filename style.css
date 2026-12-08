@@ -483,6 +483,14 @@ body.has-sidebar:not(.sidebar-open) .poster-wall {
   background: #fff;
 }
 
+@media (min-width: 1000px) {
+  .generative-frame {
+    width: 95%;
+    min-height: calc(var(--content-height) * 0.95);
+    margin-inline: auto;
+  }
+}
+
 .system-guide {
   --system-gap: clamp(10px, 1.1vw, 18px);
   width: min(83%, 1440px);
