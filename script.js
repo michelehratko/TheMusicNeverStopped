@@ -3,6 +3,7 @@ let venues = [];
 let activeView = "default";
 let mapboxMap = null;
 let mapboxMapReady = false;
+let mapViewportWidth = 0;
 let venueMapMarkers = [];
 let selectedMap2VenueMarker = null;
 const sanFranciscoMapEdges = { south: 37.695, north: 37.811 };
@@ -130,14 +131,44 @@ function constrainMapToSanFrancisco() {
   mapboxMap.setMaxBounds([[-180, southLimit], [180, northLimit]]);
 }
 
-function initializeMapboxMap() {
-  if (mapboxMap) {
-    mapboxMap.resize();
+function getMapMinimumZoom(mapWidth = document.querySelector(".poster-wall").clientWidth) {
+  const viewportWidth = document.documentElement.clientWidth;
+  if (mapWidth <= 0 || viewportWidth <= 0) {
+    return 13;
+  }
+  return Math.min(13, 13 + Math.log2(mapWidth / viewportWidth));
+}
+
+function resizeMapToAvailableWidth() {
+  if (!mapboxMap) {
     return;
   }
 
+  const container = mapboxMap.getContainer();
+  const previousWidth = mapViewportWidth || container.clientWidth;
+  mapboxMap.resize();
+  const currentWidth = container.clientWidth;
+  if (!mapboxMapReady || currentWidth <= 0) {
+    return;
+  }
+
+  const minimumZoom = activeView === "map2" ? map2MinimumZoom : getMapMinimumZoom(currentWidth);
+  const zoom = mapboxMap.getZoom() + Math.log2(currentWidth / previousWidth);
+  mapboxMap.setMinZoom(minimumZoom);
+  if (activeView !== "map2" && currentWidth !== previousWidth) {
+    mapboxMap.setZoom(Math.max(minimumZoom, zoom));
+  }
+  mapViewportWidth = currentWidth;
+}
+
+function initializeMapboxMap() {
+  if (mapboxMap) {
+    resizeMapToAvailableWidth();
+    return;
+  }
+
+  const mapContainer = document.getElementById("map");
   if (!window.mapboxgl) {
-    const mapContainer = document.getElementById("map");
     mapContainer.textContent = "The map could not be loaded. Check your connection and Mapbox setup.";
     console.error("Mapbox GL JS failed to load.");
     return;
@@ -148,18 +179,28 @@ function initializeMapboxMap() {
     document.getElementById("map").textContent = "Map unavailable.";
     return;
   }
+  const initialMapWidth = mapContainer.clientWidth;
+  const initialZoom = activeView === "map2" ? 13 : getMapMinimumZoom(initialMapWidth);
+  const initialMinimumZoom = activeView === "map2" ? map2MinimumZoom : initialZoom;
+  mapViewportWidth = initialMapWidth;
   mapboxgl.accessToken = mapboxAccessToken;
   mapboxMap = new mapboxgl.Map({
     container: "map",
     style: `https://api.mapbox.com/styles/v1/mhrat/cmwirwb2o01p801s1awfs18r1?access_token=${mapboxAccessToken}&fresh=true`,
     center: [-122.4194, 37.745],
-    zoom: 13,
-    minZoom: 13
+    zoom: initialZoom,
+    minZoom: initialMinimumZoom
   });
   mapboxMap.once("load", () => {
     mapboxMapReady = true;
-    mapboxMap.setMinZoom(activeView === "map2" ? map2MinimumZoom : 13);
-    mapboxMap.panBy([-250, 0], { duration: 0 });
+    const currentWidth = mapContainer.clientWidth;
+    const minimumZoom = activeView === "map2" ? map2MinimumZoom : getMapMinimumZoom(currentWidth);
+    const zoom = activeView === "map2" ? 13
+      : Math.max(minimumZoom, initialZoom + Math.log2(currentWidth / initialMapWidth));
+    mapboxMap.setMinZoom(minimumZoom);
+    mapboxMap.setZoom(zoom);
+    mapboxMap.panBy([-250 * 2 ** (zoom - 13), 0], { duration: 0 });
+    mapViewportWidth = currentWidth;
     constrainMapToSanFrancisco();
     if (activeView === "map" || activeView === "map2") {
       placeVenueMarkersOnMap();
@@ -193,12 +234,12 @@ function scatterCards() {
   const cardWidth = cards[0].offsetWidth;
   const cardHeight = cards[0].offsetHeight;
   const margin = Math.min(20, wall.clientWidth * 0.04);
-  const columnPitch = cardWidth + 12;
-  const rowPitch = cardHeight + 10;
+  const columnPitch = cardWidth * 0.92;
+  const rowPitch = cardHeight * 0.92;
   const availableWidth = Math.max(cardWidth, wall.clientWidth - margin * 2);
   const columnCount = Math.max(1, Math.floor((availableWidth - cardWidth) / columnPitch) + 1);
   const rowCount = Math.ceil(cards.length / columnCount);
-  const neededHeight = margin * 2 + cardHeight + (rowCount - 1) * rowPitch;
+  const neededHeight = margin * 2 + cardHeight + (rowCount - 1) * rowPitch + 36;
 
   wall.style.minHeight = `${Math.max(window.innerHeight * 1.5, neededHeight)}px`;
   const columnStep = columnCount > 1
@@ -208,19 +249,23 @@ function scatterCards() {
     const row = Math.floor(index / columnCount);
     const column = index % columnCount;
     const maxX = Math.max(margin, wall.clientWidth - cardWidth - margin);
-    const rowOffset = row % 2 === 0 ? 0 : columnStep / 2;
+    const rowOffset = (row % 2 === 0 ? -1 : 1) * columnStep * 0.14;
     const randomOffset = amount => {
       const value = Math.sin((index + 1) * 12.9898 + amount * 78.233) * 43758.5453;
-      return (value - Math.floor(value) - 0.5) * 26;
+      return (value - Math.floor(value) - 0.5) * 70;
     };
     const left = Math.max(
       margin,
       Math.min(maxX, margin + column * columnStep + rowOffset + randomOffset(1))
     );
-    const top = margin + row * rowPitch + randomOffset(2);
+    const top = row === 0 && columnCount > 1
+      ? margin / 2 + cardHeight * (column % 2 === 0 ? 0.13 : 0.31) + randomOffset(2) * 0.5
+      : Math.max(0, margin + row * rowPitch + randomOffset(2));
+    const tilt = randomOffset(3) / 14;
 
     card.style.left = `${left}px`;
     card.style.top = `${top}px`;
+    card.style.rotate = Math.abs(tilt) < 0.6 ? "" : `${tilt}deg`;
   });
 }
 
@@ -241,6 +286,12 @@ async function loadVenues() {
     venues = await response.json();
     buildFilters();
     setView(activeView);
+    const linkedVenueId = new URLSearchParams(window.location.search).get("venue");
+    if (linkedVenueId !== null) {
+      const linkedCard = [...container.querySelectorAll("[data-venue-id]")]
+        .find(card => card.dataset.venueId === linkedVenueId);
+      linkedCard?.click();
+    }
   } catch (error) {
     console.error("Unable to load venues", error);
     container.innerHTML = "<p class=\"empty-state\">Unable to load live music listings.</p>";
@@ -253,10 +304,14 @@ function renderCards(data, view = activeView) {
   const popupImage = document.getElementById("popup-image");
   const popupTitle = document.getElementById("popup-title");
   const popupDescription = document.getElementById("popup-description");
+  const popupAddress = document.getElementById("popup-address");
+  const popupNeighborhood = document.getElementById("popup-neighborhood");
+  const popupStatus = document.getElementById("popup-status");
   const popupData = document.getElementById("popup-data");
   const popupClose = document.getElementById("popup-close");
 
-  if (!container || !popup || !popupImage || !popupTitle || !popupDescription || !popupData || !popupClose) {
+  if (!container || !popup || !popupImage || !popupTitle || !popupDescription || !popupAddress ||
+      !popupNeighborhood || !popupStatus || !popupData || !popupClose) {
     return;
   }
 
@@ -315,12 +370,14 @@ function renderCards(data, view = activeView) {
       const imageFrame = document.createElement("span");
       imageFrame.className = "venue-card-image-frame";
       imageFrame.append(image);
-      card.append(imageFrame);
+      const title = document.createElement("span");
+      title.className = "venue-card-title";
+      title.textContent = venue.name || `Venue ${venue.id}`;
 
       const year = document.createElement("span");
       year.className = "venue-card-year";
       year.textContent = String(venue.opened ?? "Unknown");
-      card.append(year);
+      card.append(imageFrame, title, year);
     } else if (view === "list") {
         const title = document.createElement("span");
         title.className = "venue-card-title";
@@ -343,30 +400,35 @@ function renderCards(data, view = activeView) {
       }
       popupTitle.textContent = venue.name || `Venue ${venue.id}`;
       popupDescription.textContent = venue.description || "";
+      popupAddress.textContent = venue.address || "";
+      popupNeighborhood.textContent = venue.neighborhood || "";
+      popupStatus.textContent = venue.status === "Open!" ? "Open" : venue.status || "";
       popupData.replaceChildren();
 
       const fields = [
-        ["Neighborhood", venue.neighborhood],
         ["Opened", venue.opened],
-        ["Status", venue.status],
         ["Capacity", venue.capacity],
-        ["Genres", Array.isArray(venue.genres) ? venue.genres.join(", ") : venue.genres],
-        ["Independent", typeof venue.independent === "boolean" ? (venue.independent ? "Yes" : "No") : null]
+        ["Price", venue.ticketPrice],
+        ["Type", venue.type],
+        ["Ages", venue.ages],
+        ["Artists", venue.programming],
+        ["Owner", venue.ownership ?? (venue.independent === true ? "Independent"
+          : venue.independent === false ? "Corporate" : "")],
+        ["Genres", Array.isArray(venue.genres) ? venue.genres.join(", ") : venue.genres]
       ];
 
       fields.forEach(([label, value]) => {
-        if (value === undefined || value === null || value === "") {
-          return;
-        }
-
+        const field = document.createElement("div");
         const term = document.createElement("dt");
         term.textContent = label;
         const detail = document.createElement("dd");
-        detail.textContent = String(value);
-        popupData.append(term, detail);
+        detail.textContent = value === null || value === undefined || value === "" ? "—" : String(value);
+        field.append(term, detail);
+        popupData.append(field);
       });
 
       popup.showModal();
+      popupDescription.parentElement.scrollTop = 0;
     });
     if (view === "spotlights") {
       const article = document.createElement("article");
@@ -421,12 +483,11 @@ function renderCards(data, view = activeView) {
   };
 }
 loadVenues();
-window.addEventListener("resize", () => {
+function resizeContent() {
   scatterCards();
-  if (mapboxMap) {
-    mapboxMap.resize();
-  }
-});
+  resizeMapToAvailableWidth();
+}
+window.addEventListener("resize", resizeContent);
 
 /* side bar open and close */ 
 const nav = document.getElementById("side-nav");
@@ -436,9 +497,11 @@ const close = document.getElementById("nav-close");
 
 function setNavOpen(open) {
   nav.classList.toggle("is-open", open);
+  document.body.classList.toggle("sidebar-open", open);
   navContent.inert = !open;
   navContent.setAttribute("aria-hidden", String(!open));
   toggle.setAttribute("aria-expanded", String(open));
+  requestAnimationFrame(resizeContent);
 }
 
 toggle.addEventListener("click", () => {
@@ -546,9 +609,12 @@ function spotlightStatus(venue) {
 function updateMap2MarkerVisibility() {
   const wall = document.querySelector(".poster-wall");
   const map2Active = activeView === "map2";
-  const showDots = document.getElementById("map2-dots-toggle").checked;
-  const showLabels = document.getElementById("map2-labels-toggle").checked;
-  const showNumbers = document.getElementById("map2-numbers-toggle").checked;
+  const dotsToggle = document.getElementById("map2-dots-toggle");
+  const labelsToggle = document.getElementById("map2-labels-toggle");
+  const numbersToggle = document.getElementById("map2-numbers-toggle");
+  const showDots = dotsToggle ? dotsToggle.checked : true;
+  const showLabels = labelsToggle ? labelsToggle.checked : true;
+  const showNumbers = numbersToggle ? numbersToggle.checked : false;
   wall.classList.toggle("map2-dots-hidden", map2Active && !showDots);
   wall.classList.toggle("map2-labels-hidden", map2Active && !showLabels);
   wall.classList.toggle("map2-numbers-visible", map2Active && showNumbers);
@@ -565,17 +631,18 @@ function setView(view) {
   wall.classList.toggle("map-view", view === "map");
   wall.classList.toggle("map2-view", view === "map2");
   updateMap2MarkerVisibility();
-  document.getElementById("map2-display-controls").hidden = view !== "map2";
+  const map2Controls = document.getElementById("map2-display-controls");
+  if (map2Controls) map2Controls.hidden = view !== "map2";
   wall.classList.toggle("spotlights-view", view === "spotlights");
   wall.style.minHeight = view === "map2" ? "calc(103.5vh - 57.6px)"
     : view === "map" ? "calc(100vh - 64px)" : "100vh";
   if (mapboxMap) {
-    mapboxMap.setMinZoom(view === "map2" ? map2MinimumZoom : 13);
+    mapboxMap.setMinZoom(view === "map2" ? map2MinimumZoom : getMapMinimumZoom());
   }
   if (mapboxMap && mapboxMapReady && (view === "map" || view === "map2")) {
     constrainMapToSanFrancisco();
   }
-  ["default", "timeline", "capacity", "list", "map", "map2", "spotlights"].forEach(name => {
+  ["default", "timeline", "map"].forEach(name => {
     const link = document.getElementById(`${name}-view`);
     if (name === view) link.setAttribute("aria-current", "true");
     else link.removeAttribute("aria-current");
@@ -604,12 +671,13 @@ function setView(view) {
   }
 }
 
-["default", "timeline", "capacity", "list", "map", "map2", "spotlights"].forEach(view => {
+["default", "timeline", "map"].forEach(view => {
   document.getElementById(`${view}-view`).addEventListener("click", () => setView(view));
 });
 document.getElementById("wall-link").addEventListener("click", () => setView("default"));
 ["map2-dots-toggle", "map2-labels-toggle", "map2-numbers-toggle"].forEach(id => {
-  document.getElementById(id).addEventListener("change", updateMap2MarkerVisibility);
+  const toggle = document.getElementById(id);
+  if (toggle) toggle.addEventListener("change", updateMap2MarkerVisibility);
 });
 if (activeView === "map" || activeView === "map2") {
   initializeMapboxMap();
@@ -636,7 +704,7 @@ function buildFilters() {
       input.name = field;
       input.value = value;
       const text = value === "unknown" ? "Unknown"
-        : field === "independent" ? (value === "true" ? "Independent" : "Corporate")
+        : field === "independent" ? (value === "true" ? "Independent" : "Non-independent")
         : field === "historic" ? (value === "true" ? "Yes" : "No")
         : value;
       const optionText = document.createElement("span");

@@ -19,13 +19,13 @@
   gtag('config', 'G-1TT8N3V7EK');
 </script>
 </head> 
-<body>
+<body class="has-sidebar sidebar-open">
 
 <header class="nav-bar">
   <a class="site-title" href="index.html">The Music Never Stopped</a>
 
   <nav class="top-links">
-    <a href="#wall" id="wall-link">Wall</a>
+    <a href="#wall" id="wall-link" aria-current="page">Wall</a>
     <a href="about.html">About</a>
     <a href="generative.html">Create</a>
   </nav>
@@ -41,49 +41,32 @@
       <div class="sidebar-back-row">
         <button id="nav-close" type="button" aria-label="Close menu"><span aria-hidden="true"></span></button>
       </div>
-    <p class="nav-description">The Music Never Stopped is an interactive catalog of San Francisco’s open music venues. Explore various map views to compare them, learn about them, and find your next night out.</p>
+    <p class="nav-description"><em>The Music Never Stopped</em> is an interactive catalog of San Francisco’s open music venues. Explore the venues and find your next show.</p>
     </div>
     <div class="sidebar-menu">
-    <h1>Views</h1>
-    <ul class="view-options">
-      <li><a href="#wall" id="default-view" aria-current="true">Default</a></li>
-      <li><a href="#wall" id="timeline-view">Timeline</a></li>
-      <li><a href="#wall" id="capacity-view">Size</a></li>
-      <li><a href="#wall" id="list-view">List</a></li>
-      <li><a href="#wall" id="spotlights-view">Spotlights</a></li>
-      <li><a href="#map" id="map-view">Map</a></li>
-      <li hidden><a href="#map" id="map2-view">Map 2</a></li>
-    </ul>
-    <div id="map2-display-controls" class="map2-display-controls" hidden>
-      <label class="map2-display-switch">
-        <span>Venue dots</span>
-        <input id="map2-dots-toggle" type="checkbox" role="switch" checked />
-        <span class="map2-switch-track" aria-hidden="true"></span>
-      </label>
-      <label class="map2-display-switch">
-        <span>Venue labels</span>
-        <input id="map2-labels-toggle" type="checkbox" role="switch" checked />
-        <span class="map2-switch-track" aria-hidden="true"></span>
-      </label>
-      <label class="map2-display-switch">
-        <span>Venue numbers</span>
-        <input id="map2-numbers-toggle" type="checkbox" role="switch" />
-        <span class="map2-switch-track" aria-hidden="true"></span>
-      </label>
-    </div>
-    <h1>Filters</h1>
-    <div id="venue-filters">
-      <ul>
-        <li><details><summary>Venue Type</summary><ul data-filter-options="type"></ul></details></li>
-        <li><details><summary>Genre</summary><ul data-filter-options="genres"></ul></details></li>
-        <li><details><summary>Independent</summary><ul data-filter-options="independent"></ul></details></li>
-        <li><details><summary>Historic</summary><ul data-filter-options="historic"></ul></details></li>
-        <li><details><summary>Neighborhood</summary><ul data-filter-options="neighborhood"></ul></details></li>
-        <li><details><summary>Ticket Price</summary><ul data-filter-options="ticketPrice"></ul></details></li>
-      </ul>
-      <button id="clear-filters" type="button">Clear filters</button>
-      <p id="filter-count" role="status" aria-live="polite"></p>
-    </div>
+      <details class="sidebar-section" open>
+        <summary>Views</summary>
+        <ul class="view-options">
+          <li><a href="#wall" id="default-view" aria-current="true">Gallery</a></li>
+          <li><a href="#wall" id="timeline-view">Timeline</a></li>
+          <li><a href="#map" id="map-view">Map</a></li>
+        </ul>
+      </details>
+      <details class="sidebar-section">
+        <summary>Filters</summary>
+        <div id="venue-filters">
+          <ul>
+            <li><details><summary>Venue Type</summary><ul data-filter-options="type"></ul></details></li>
+            <li><details><summary>Genre</summary><ul data-filter-options="genres"></ul></details></li>
+            <li><details><summary>Independent</summary><ul data-filter-options="independent"></ul></details></li>
+            <li><details><summary>Historic</summary><ul data-filter-options="historic"></ul></details></li>
+            <li><details><summary>Neighborhood</summary><ul data-filter-options="neighborhood"></ul></details></li>
+            <li><details><summary>Ticket Price</summary><ul data-filter-options="ticketPrice"></ul></details></li>
+          </ul>
+          <button id="clear-filters" type="button">Clear filters</button>
+          <p id="filter-count" role="status" aria-live="polite"></p>
+        </div>
+      </details>
     </div>
   </div>
 </nav>
@@ -94,19 +77,26 @@
     <div id="map" class="map-canvas" role="application" aria-label="Interactive map of San Francisco"></div>
   </main>
 
+
 <dialog id="venue-popup" class="venue-popup" aria-labelledby="popup-title">
-  <button id="popup-close" class="popup-close" type="button" aria-label="Close venue details">
-    <span aria-hidden="true">&lsaquo;</span>
-  </button>
+  <button id="popup-close" class="popup-close" type="button" aria-label="Close venue details"></button>
   <div class="popup-layout">
     <div class="popup-image-frame">
       <img id="popup-image" class="popup-image" alt="" />
     </div>
-    <section class="popup-details">
+    <section class="popup-details" aria-labelledby="popup-title">
       <h2 id="popup-title"></h2>
-      <p id="popup-description"></p>
-      <h3>Data</h3>
-      <dl id="popup-data"></dl>
+      <div class="popup-description-scroll" tabindex="0" role="region" aria-label="Venue description">
+        <p id="popup-description"></p>
+      </div>
+      <div class="popup-facts" aria-label="Venue data">
+        <div class="popup-location">
+          <span id="popup-address"></span>
+          <span id="popup-neighborhood"></span>
+          <span id="popup-status"></span>
+        </div>
+        <dl id="popup-data"></dl>
+      </div>
     </section>
   </div>
 </dialog>
