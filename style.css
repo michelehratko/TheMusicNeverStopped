@@ -486,7 +486,7 @@ body.has-sidebar:not(.sidebar-open) .poster-wall {
 @media (min-width: 1000px) {
   .generative-frame {
     width: 95%;
-    min-height: calc(var(--content-height) * 0.95);
+    min-height: 70dvh;
     margin-inline: auto;
   }
 }

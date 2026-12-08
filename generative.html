@@ -371,7 +371,7 @@
       generatorPage.head.append(embedStyles);
 
       const updateHeight = () => {
-        body.style.setProperty('--embed-postcard-height', `${window.innerHeight * 0.7}px`);
+        body.style.setProperty('--embed-postcard-height', `${window.innerHeight * 0.62}px`);
         const height = Math.ceil(Math.max(body.getBoundingClientRect().height, body.scrollHeight));
         generator.style.height = `${height}px`;
       };
