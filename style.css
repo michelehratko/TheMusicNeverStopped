@@ -437,6 +437,16 @@ body.has-sidebar:not(.sidebar-open) .poster-wall {
 .top-links a:nth-child(2) { grid-column: 7; } /* About */
 .top-links a:nth-child(3) { grid-column: 8; } /* Generative Tool */
 
+@media (min-width: 1440px) {
+  :root {
+    --nav-height: 76px;
+  }
+
+  .nav-bar {
+    padding-top: 32px;
+  }
+}
+
 @media (max-width: 900px) {
   :root {
     --nav-height: 88px;
@@ -468,8 +478,9 @@ body.has-sidebar:not(.sidebar-open) .poster-wall {
 .generative-frame {
   display: block;
   width: 100%;
-  height: var(--content-height);
+  min-height: var(--content-height);
   border: 0;
+  background: #fff;
 }
 
 .system-guide {

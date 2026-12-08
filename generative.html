@@ -340,21 +340,48 @@
   <script>
     const generator = document.querySelector('.generative-frame');
     let generatorObserver;
+    let fittedGeneratorPage;
 
     function fitGeneratorToContent() {
-      generatorObserver?.disconnect();
       const generatorPage = generator.contentDocument;
       // The Create page and generator share an origin on GitHub Pages.
-      if (!generatorPage?.body || generatorPage.URL === 'about:blank') return;
+      if (!generatorPage?.body || generatorPage.URL === 'about:blank' || generatorPage === fittedGeneratorPage) return;
 
+      generatorObserver?.disconnect();
+      fittedGeneratorPage = generatorPage;
       const { body } = generatorPage;
+      const embedStyles = generatorPage.createElement('style');
+      embedStyles.textContent = `
+        :root { --paper: #fff; }
+        #pv { width: 100%; }
+
+        @media (min-width: 941px) {
+          .app {
+            --app-top-padding: clamp(24px, 3vw, 44px);
+            width: min(100% - 64px, 1560px);
+          }
+          .workspace {
+            grid-template-columns: minmax(0, 4fr) minmax(0, 5fr);
+            gap: clamp(32px, 5vw, 100px);
+          }
+          #pv {
+            width: min(100%, max(508px, calc(
+              (var(--embed-height) - var(--app-top-padding) - 64px) * var(--postcard-ratio)
+            )));
+          }
+        }
+      `;
+      generatorPage.head.append(embedStyles);
+
       const updateHeight = () => {
+        body.style.setProperty('--embed-height', getComputedStyle(generator).minHeight);
         const height = Math.ceil(Math.max(body.getBoundingClientRect().height, body.scrollHeight));
-        if (height > 0) generator.style.height = `${height}px`;
+        generator.style.height = `${height}px`;
       };
 
       generatorObserver = new ResizeObserver(updateHeight);
       generatorObserver.observe(body);
+      generator.contentWindow.addEventListener('resize', updateHeight);
       updateHeight();
     }
 
