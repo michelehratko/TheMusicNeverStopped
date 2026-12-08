@@ -354,17 +354,22 @@
       const { body } = generatorPage;
       const embedStyles = generatorPage.createElement('style');
       embedStyles.textContent = `
-        :root { --paper: #fff; }
+        :root { --paper: #fff; color-scheme: light; }
+        html, body, .app { background-color: #fff; }
         #pv { width: min(100%, var(--embed-postcard-width)); }
 
         @media (min-width: 941px) {
           .app {
             --app-top-padding: clamp(24px, 3vw, 44px);
-            width: min(100% - 64px, 1560px);
+            width: calc(100% - 64px);
           }
           .workspace {
-            grid-template-columns: minmax(0, 4fr) minmax(0, 5fr);
-            gap: clamp(32px, 5vw, 100px);
+            --workspace-gap: clamp(32px, 5vw, 100px);
+            width: min(100%, calc(640px + var(--workspace-gap) + var(--embed-postcard-width)));
+            margin-inline: auto;
+            grid-template-columns: minmax(0, 1fr) var(--embed-postcard-width);
+            gap: var(--workspace-gap);
+            transform: translateX(clamp(8px, 0.65vw, 16px));
           }
         }
       `;
