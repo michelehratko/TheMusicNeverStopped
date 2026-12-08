@@ -355,7 +355,7 @@
       const embedStyles = generatorPage.createElement('style');
       embedStyles.textContent = `
         :root { --paper: #fff; }
-        #pv { width: min(100%, calc(var(--embed-postcard-height) * var(--postcard-ratio))); }
+        #pv { width: min(100%, var(--embed-postcard-width)); }
 
         @media (min-width: 941px) {
           .app {
@@ -371,7 +371,9 @@
       generatorPage.head.append(embedStyles);
 
       const updateHeight = () => {
-        body.style.setProperty('--embed-postcard-height', `${window.innerHeight * 0.62}px`);
+        const postcardHeight = Math.min(window.innerHeight * 0.6, 640);
+        const postcardWidth = postcardHeight * 1200 / 1830;
+        body.style.setProperty('--embed-postcard-width', `${postcardWidth}px`);
         const height = Math.ceil(Math.max(body.getBoundingClientRect().height, body.scrollHeight));
         generator.style.height = `${height}px`;
       };
