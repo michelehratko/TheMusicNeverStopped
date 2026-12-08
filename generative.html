@@ -33,7 +33,7 @@
   <main class="generative-page">
     <iframe
       class="generative-frame"
-      src="https://michelehratko.github.io/MusicVenues/"
+      src="postcard-tool/index.html"
       title="Music Venues Create Tool"
       loading="eager"
     ></iframe>
@@ -338,60 +338,36 @@
   </footer>
   <script>
     const generator = document.querySelector('.generative-frame');
-    let generatorObserver;
-    let fittedGeneratorPage;
-    let resizeController;
+    let embeddedApp;
+    let observer;
 
-    function fitGeneratorToContent() {
-      const generatorPage = generator.contentDocument;
-      // The Create page and generator share an origin on GitHub Pages.
-      if (!generatorPage?.body || generatorPage.URL === 'about:blank' || generatorPage === fittedGeneratorPage) return;
-
-      generatorObserver?.disconnect();
-      resizeController?.abort();
-      resizeController = new AbortController();
-      fittedGeneratorPage = generatorPage;
-      const { body } = generatorPage;
-      const embedStyles = generatorPage.createElement('style');
-      embedStyles.textContent = `
-        :root { --paper: #fff; color-scheme: light; }
-        html, body, .app { background-color: #fff; }
-        #pv { width: min(100%, var(--embed-postcard-width)); }
-
-        @media (min-width: 941px) {
-          .app {
-            --app-top-padding: clamp(24px, 3vw, 44px);
-            width: calc(100% - 64px);
-          }
-          .workspace {
-            --workspace-gap: clamp(32px, 5vw, 100px);
-            width: min(100%, calc(640px + var(--workspace-gap) + var(--embed-postcard-width)));
-            margin-inline: auto;
-            grid-template-columns: minmax(0, 1fr) var(--embed-postcard-width);
-            gap: var(--workspace-gap);
-            transform: translateX(clamp(8px, 0.65vw, 16px));
-          }
-        }
-      `;
-      generatorPage.head.append(embedStyles);
-
-      const updateHeight = () => {
-        const postcardHeight = Math.min(window.innerHeight * 0.6, 640);
-        const postcardWidth = postcardHeight * 1200 / 1830;
-        body.style.setProperty('--embed-postcard-width', `${postcardWidth}px`);
-        const height = Math.ceil(Math.max(body.getBoundingClientRect().height, body.scrollHeight));
-        generator.style.height = `${height}px`;
-      };
-
-      generatorObserver = new ResizeObserver(updateHeight);
-      generatorObserver.observe(body);
-      generator.contentWindow.addEventListener('resize', updateHeight);
-      window.addEventListener('resize', updateHeight, { signal: resizeController.signal });
-      updateHeight();
+    function fitGenerator() {
+      generator.style.height = Math.ceil(embeddedApp.getBoundingClientRect().height) + 'px';
+      generator.style.minHeight = '0';
     }
 
-    generator.addEventListener('load', fitGeneratorToContent);
-    fitGeneratorToContent();
+    function sizePostcard() {
+      if (!embeddedApp) return;
+      const postcardHeight = Math.min(window.innerHeight * 0.6, 640);
+      embeddedApp.style.setProperty('--postcard-width', (postcardHeight * 1200 / 1830) + 'px');
+      fitGenerator();
+    }
+
+    function observeGenerator() {
+      observer?.disconnect();
+      const page = generator.contentDocument;
+      embeddedApp = page?.querySelector('.app');
+      if (!embeddedApp) return;
+
+      page.documentElement.setAttribute('data-postcard-embed', '');
+      sizePostcard();
+      observer = new ResizeObserver(fitGenerator);
+      observer.observe(embeddedApp);
+    }
+
+    generator.addEventListener('load', observeGenerator);
+    window.addEventListener('resize', sizePostcard);
+    observeGenerator();
   </script>
 </body>
 </html>

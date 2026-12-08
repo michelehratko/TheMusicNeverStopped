@@ -1,0 +1,2518 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8"/>
+    <meta content="width=device-width, initial-scale=1, viewport-fit=cover" name="viewport"/>
+    <title>
+      Venue Postcard Generator
+    </title>
+    <link rel="stylesheet" href="https://use.typekit.net/tqf8qee.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&amp;family=Roboto+Condensed:wght@400&amp;family=Rubik+Mono+One&amp;display=swap" rel="stylesheet"/>
+    <script src="scripts/vendor/opentype.min.js"></script>
+    <script src="src/clipper.js"></script>
+    <script src="src/vectorOffsets.js"></script>
+    <script src="data/postcard-presets.js"></script>
+    <link rel="stylesheet" href="style.css"/>
+  </head>
+  <body>
+    <div class="app">
+      <div class="workspace">
+        <aside class="primary" aria-label="Postcard controls">
+          <header class="tool-intro">
+            <h1>Postcard Tool</h1>
+            <p>The data from each venue was coded into a postcard design system, inspired by 1960s and ’70s psychedelic music posters. Learn more about each part of the system below.</p>
+          </header>
+          <section class="control-section" aria-labelledby="venue-heading">
+            <h2 id="venue-heading">Venue</h2>
+            <div class="venue-fields">
+              <label class="text-field">Venue Name<input id="name" class="entry" type="text"/></label>
+              <label class="text-field">Venue Address<input id="addr" class="entry" type="text"/></label>
+            </div>
+            <fieldset><legend>Venue Type</legend><div class="chips" id="type"></div></fieldset>
+            <div class="numeric-controls">
+              <div class="numeric-control">
+                <label for="opened">Year Opened</label>
+                <div class="range-scale">
+                  <input id="opened" type="range" step="1"/>
+                  <div class="bounds" aria-hidden="true"><span id="openedMin"></span><span id="openedMax"></span></div>
+                </div>
+                <input id="openedValue" class="entry" type="text" inputmode="numeric" aria-label="Year Opened value"/>
+              </div>
+              <div class="numeric-control">
+                <label for="cr">Capacity</label>
+                <div class="range-scale">
+                  <input id="cr" type="range"/>
+                  <div class="bounds" aria-hidden="true"><span id="capacityMin"></span><span id="capacityMax"></span></div>
+                </div>
+                <input id="capacityValue" class="entry" type="text" inputmode="numeric" aria-label="Capacity value"/>
+              </div>
+              <div class="numeric-control">
+                <label for="ticketPrice">Average Ticket Price</label>
+                <div class="range-scale">
+                  <input id="ticketPrice" type="range" step="0.01"/>
+                  <div class="bounds" aria-hidden="true"><span id="priceMin"></span><span id="priceMax"></span></div>
+                </div>
+                <input id="ticketPriceValue" class="entry" type="text" inputmode="decimal" aria-label="Average Ticket Price value"/>
+              </div>
+            </div>
+          </section>
+          <section class="control-section" aria-labelledby="music-heading">
+            <h2 id="music-heading">Music</h2>
+            <fieldset>
+              <legend>Genres (select up to 3)</legend>
+              <div class="chips" id="gen"></div>
+              <div id="genreStatus" class="msg" role="status" hidden></div>
+            </fieldset>
+            <fieldset><legend>Artist Type</legend><div class="chips" id="artistType"></div></fieldset>
+          </section>
+          <section class="control-section" aria-labelledby="details-heading">
+            <h2 id="details-heading">Details</h2>
+            <fieldset><legend>Owner</legend><div class="chips" id="ownership"></div></fieldset>
+            <fieldset><legend>Status</legend><div class="chips" id="venueStatus"></div></fieldset>
+          </section>
+        </aside>
+        <main class="preview" aria-label="Postcard preview">
+          <div id="pv"></div>
+          <div class="actions">
+            <button type="button" class="b" id="shuffle">Shuffle</button>
+            <button type="button" class="b" id="png">Download PNG</button>
+          </div>
+          <div id="previewStatus" class="msg" role="status" hidden></div>
+          <div id="msg" class="msg" role="status" hidden></div>
+        </main>
+      </div>
+    </div>
+    <script>
+    /* ================= CONFIG (edit me) ================= */
+    const VENUE_TYPES = [
+      ['Club', 1, 'club'],
+      ['Night club', 1, 'nightClub'],
+      ['Concert hall / Theater', 1, 'concertHall'],
+      ['Bar', 1, 'bar'],
+      ['Arena', 1, 'arenaV4'],
+      ['Third space', 1, 'thirdSpaceV2'],
+      ['Outdoors', 1, 'outdoors'],
+      ['Silly', 1, 'silly', true],
+      ['Third space v2', 1, 'thirdSpaceV2', true],
+      ['Arena v2', 1, 'arenaV2', true],
+      ['Arena v3', 1, 'arenaV3', true],
+      ['Third space v3', 1, 'thirdSpaceV3', true],
+      ['Third space v4', 1, 'thirdSpaceV4', true],
+      ['Restaurant', 1, 'restaurant'],
+      ['Arena v4', 1, 'arenaV4', true],
+      ['Arena v1', 1, 'arena', true],
+      ['Third space v1', 1, 'thirdSpace', true]
+    ]; // [name, implemented, grid key, hidden]
+    const GENRES = [
+      ['pop', '#ff238e'],
+      ['rock', '#e10004'],
+      ['hip hop', '#ffe02f'],
+      ['punk', '#7310b1'],
+      ['experimental', '#49e9ca'],
+      ['classical', '#E979F3'],
+      ['electronic', '#9ddf1f'],
+      ['jazz', '#04b4ef'],
+      ['latin', '#c5b3fa'],
+      ['blues', '#2a4bff'],
+      ['r&b/soul', '#09aa52'],
+      ['folk', '#FC7F10']
+    ];
+    const CFG = {
+      fill: .9,
+      minSx: .6,
+      maxSx: 1.8,
+      packBelow: 6,
+      packLevels: [0, 6, 14],
+      stroke: 1.2,
+      tint: .55,
+      ink: '#1a0a1f',
+      keyline: 0,
+      artworkScale: 1.03,
+      footerY: 1680,
+      footerSize: 40
+    };
+    const MAPPINGS = {
+      genres: 'colors + gradient stops',
+      type: 'grid',
+      nameAddress: 'type in grid',
+      yearsOpen: 'serif height + graphic line thickness + footer opening year',
+      capacity: 'gradient band count (1-5, log scale)'
+    };
+    /* Word indices: name 0–2, address 3–5. Grids may reorder or combine words.
+       rot: 0 | -90 (CCW) | 90 (CW). Dimensions grow with the variable slabs. */
+    const GRIDS = {
+      club: {
+        frame: {
+          x: 90,
+          y: 75,
+          w: 1020,
+          h: 1640
+        },
+        slots: g => {
+          const N = Math.min(440, 160 * g),
+            A = Math.min(120 * g, (1020 - 2 * N - 40) / 2);
+          return [{
+            x: 90,
+            y: 75,
+            w: 1020,
+            h: N,
+            rot: 0
+          }, {
+            x: 90,
+            y: 75 + N,
+            w: N,
+            h: 650,
+            rot: -90
+          }, {
+            x: 1110 - N,
+            y: 75 + N,
+            w: N,
+            h: 650,
+            rot: 90
+          }, {
+            x: 90 + N,
+            y: 75 + N + A,
+            w: A,
+            h: 270,
+            rot: -90
+          }, {
+            x: 90 + N,
+            y: 75 + N,
+            w: 1020 - 2 * N,
+            h: A,
+            rot: 0
+          }, {
+            x: 1110 - N - A,
+            y: 75 + N + A,
+            w: A,
+            h: 270,
+            rot: 90
+          }]
+        }
+      },
+      nightClub: {
+        frame: {x: 90, y: 75, w: 1020, h: 1640},
+        // Outer address band wraps the inner three-sided venue name.
+        wordOrder: [1, 0, 2, 3, [4, 5]],
+        naturalLength: true,
+        slots: g => {
+          const A = 100 * g,
+            N = Math.min(200 * g, (1020 - A - 40) / 2),
+            innerX = 90 + A,
+            innerY = 75 + A,
+            innerWidth = 1020 - A,
+            sideY = innerY + N;
+          return [
+            {x: innerX, y: innerY, w: innerWidth, h: N, rot: 0},
+            {x: innerX, y: sideY, w: N, h: 1400 - A - N, rot: -90},
+            {x: 1110 - N, y: sideY, w: N, h: 1400 - A - N, rot: 90},
+            {x: 90, y: 75 + A, w: A, h: 1400 - A, rot: -90},
+            {x: 90, y: 75, w: 1020, h: A, rot: 0}
+          ];
+        }
+      },
+      bar: {
+        frame: {x: 90, y: 75, w: 1020, h: 1640},
+        wordOrder: [0, 1, 2, [3, 4, 5]],
+        slots: g => {
+          // Centered, stepped name bands meet edge to edge as their slabs grow.
+          const first = 260 * g,
+            second = 180 * g,
+            third = 120 * g,
+            top = 500 - 120 * (g - 1);
+          return [
+            {x: 90, y: top, w: 1020, h: first, rot: 0},
+            {x: 200, y: top + first, w: 800, h: second, rot: 0},
+            {x: 310, y: top + first + second, w: 580, h: third, rot: 0},
+            {x: 200, y: 75, w: 800, h: 80 * g, rot: 0,
+              naturalLength: true, align: 'center'}
+          ];
+        }
+      },
+      restaurant: {
+        frame: {x: 90, y: 75, w: 1020, h: 1640},
+        wordOrder: [0, 1, 2, [3, 4, 5]],
+        slots: () => [
+          {x: 90, y: 402, w: 680, h: 259, rot: 0},
+          {x: 434, y: 661, w: 676, h: 279, rot: 0},
+          {x: 248, y: 940, w: 695, h: 279, rot: 0},
+          {x: 430, y: 273, w: 510, h: 129, rot: 0, naturalLength: true, align: 'right'}
+        ]
+      },
+      thirdSpace: {
+        frame: {x: 90, y: 75, w: 1020, h: 1640},
+        wordOrder: [0, 1, 2, [3, 4, 5]],
+        slots: g => {
+          const first = 110 * g, second = 190 * g, third = 250 * g,
+            top = 1715 - first - second - third;
+          return [
+            {x: 90, y: top, w: 1020, h: first, rot: 0},
+            {x: 90, y: top + first, w: 1020, h: second, rot: 0},
+            {x: 90, y: top + first + second, w: 1020, h: third, rot: 0},
+            {x: 200, y: 75, w: 800, h: 90 * g, rot: 0,
+              naturalLength: true, align: 'center'}
+          ];
+        },
+        footerY: g => 1715 - 550 * g - 40
+      },
+      thirdSpaceV2: {
+        frame: {x: 90, y: 75, w: 1020, h: 1640},
+        wordOrder: [0, 1, 2, [3, 4, 5]],
+        // Three shared wavy envelopes keep the growing stack bottom-anchored.
+        slots: g => {
+          const first = 190 * g,
+            second = 290 * g,
+            third = 170 * g,
+            top = 1715 - first - second - third,
+            upperWave = [[0,-.62],[.16,-1],[.68,1],[1,-.05]],
+            lowerWave = [[0,.2],[.36,-1],[.88,1],[1,.75]],
+            boundaries = [
+              {y: top, amplitude: 78*g, profile: upperWave},
+              {y: top + first, amplitude: 110*g, profile: upperWave},
+              {y: top + first + second, amplitude: 95*g, profile: lowerWave},
+              {y: 1715, amplitude: 0, phase: 0}
+            ],
+            names = boundaries.slice(0, -1).map((upper, i) => {
+              const lower = boundaries[i+1];
+              return {envelope: true, flowing: true, x: 90, y: upper.y, w: 1020,
+                h: lower.y-upper.y, amplitude: upper.amplitude, phase: upper.phase || 0, profile: upper.profile,
+                bottomAmplitude: lower.amplitude, bottomPhase: lower.phase || 0, bottomProfile: lower.profile,
+                frameTop: 75, frameBottom: 1715};
+            });
+          return [
+            ...names,
+            {x: 200, y: 75, w: 800, h: 90 * g, rot: 0,
+              naturalLength: true, align: 'center'}
+          ];
+        },
+        // Metadata stays in the open field above the bottom-anchored lettering.
+        footerY: g => 1715 - 728 * g - 40
+      },
+      arena: {
+        frame: {x: 90, y: 75, w: 1020, h: 1640},
+        // Full names occupy the inner ring; the address has its own outer ring.
+        wordOrder: [[0, 1, 2], [0, 1, 2], 3, [4, 5]],
+        slots: g => {
+          const addressBand = 70 * g,
+            nameBand = 130 * g,
+            gap = 12 * g,
+            addressRadius = 510 - addressBand / 2,
+            nameRadius = 510 - addressBand - gap - nameBand / 2;
+          return [
+            {radial: 'top', radius: nameRadius, h: nameBand, fullName: true},
+            {radial: 'bottom', radius: nameRadius, h: nameBand, fullName: true},
+            {radial: 'top', radius: addressRadius, h: addressBand, pathAlign: 'side-center', startY: (585 + 1050) / 2},
+            {radial: 'bottom', radius: addressRadius, h: addressBand, pathAlign: 'side-center', startY: (585 + 1050) / 2, reverse: true}
+          ];
+        }
+      },
+      arenaV2: {
+        frame: {x: 90, y: 75, w: 1020, h: 1640},
+        nameSlots: 2,
+        wordOrder: [0, 1, 2, [3, 4]],
+        slots: g => {
+          const radius = 510, band = 130*g, innerRadius = radius-band,
+            upperCenter = 775, lowerCenter = 1015,
+            titleX = 90, titleWidth = 1020,
+            addressBand = 70*g, addressRadius = radius-40*g-addressBand/2;
+          return [
+            {envelope: true, stadiumCap: 'top', outsideStadium: true,
+              x: titleX, y: 75, w: titleWidth, h: upperCenter-radius-75,
+              radius, innerRadius, centerY: upperCenter},
+            {envelope: true, stadiumCap: 'bottom', outsideStadium: true,
+              x: titleX, y: lowerCenter+radius, w: titleWidth, h: 1715-lowerCenter-radius,
+              radius, innerRadius, centerY: lowerCenter},
+            {radial: 'top', radius: addressRadius, h: addressBand, pathAlign: 'side-center',
+              upperCenter, lowerCenter, startY: 895},
+            {radial: 'bottom', radius: addressRadius, h: addressBand, pathAlign: 'side-center',
+              upperCenter, lowerCenter, startY: 895, reverse: true}
+          ];
+        }
+      },
+      arenaV3: {
+        frame: {x: 90, y: 75, w: 1020, h: 1640},
+        nameSlots: 2,
+        wordOrder: [0, 1, 2, [3, 4]],
+        slots: g => {
+          const radius = 510, band = 130*g, innerRadius = radius-band,
+            upperCenter = 775, lowerCenter = 1015,
+            titleX = 600-innerRadius, titleWidth = 2*innerRadius;
+          return [
+            {envelope: true, stadiumCap: 'top', outsideStadium: true,
+              x: titleX, y: 75, w: titleWidth, h: upperCenter-radius-75,
+              radius, innerRadius, centerY: upperCenter},
+            {envelope: true, stadiumCap: 'bottom', outsideStadium: true,
+              x: titleX, y: lowerCenter+radius, w: titleWidth, h: 1715-lowerCenter-radius,
+              radius, innerRadius, centerY: lowerCenter},
+            {x: 90, y: 655, w: band*.85, h: 480, rot: -90, sharedAddress: true, align: 'center'},
+            {x: 1110-band*.85, y: 655, w: band*.85, h: 480, rot: 90, sharedAddress: true, align: 'center'}
+          ];
+        }
+      },
+      concertHall: {
+        frame: {x: 90, y: 75, w: 1020, h: 1640},
+        nameSlots: 4,
+        wordOrder: [0, 1, 2, 3, [4, 5, 6]],
+        slots: g => {
+          const nameHeight = 170 * g,
+            addressHeight = 60 * g,
+            top = 75 + addressHeight + 50 + 70;
+          return [
+            {wave: true, x: 90, y: top, w: 510, h: nameHeight, rise: 70},
+            {wave: true, x: 600, y: top, w: 510, h: nameHeight, rise: 70},
+            {wave: true, x: 90, y: top + nameHeight, w: 510, h: nameHeight, rise: 70},
+            {wave: true, x: 600, y: top + nameHeight, w: 510, h: nameHeight, rise: 70},
+            {envelope: true, x: 90, y: 75, w: 1020, h: addressHeight,
+              bottom: top, rise: 70}
+          ];
+        }
+      },
+      silly: {
+        frame: {x: 90, y: 75, w: 1020, h: 1640},
+        nameSlots: 4,
+        wordOrder: [[0, 1], [2, 3], [4, 5, 6]],
+        slots: g => {
+          // Every lower boundary is the next band's upper boundary.
+          const shift = Math.min(50, Math.max(0, (g - 1) * 35)),
+            boundaries = [
+              {y: 395, amplitude: 215, phase: .16},
+              {y: 750 + shift, amplitude: 215, phase: .16},
+              {y: 1105 + shift, amplitude: 215, phase: -.08},
+              {y: 1460, amplitude: 195, phase: -.055}
+            ];
+          return boundaries.slice(0, -1).map((top, i) => {
+            const bottom = boundaries[i + 1];
+            return {envelope: true, flowing: true, x: 90, y: top.y, w: 1020,
+              h: bottom.y - top.y, amplitude: top.amplitude, phase: top.phase,
+              bottomAmplitude: bottom.amplitude, bottomPhase: bottom.phase};
+          });
+        }
+      },
+      outdoors: {
+        frame: {x: 90, y: 75, w: 1020, h: 1640},
+        wordOrder: [0, 2, 1, [3, 4, 5]],
+        slots: g => {
+          const first = 150 * g, second = 150 * g,
+            third = 132 * g, address = 66 * g,
+            bottom = 1715 - 150 - second,
+            bowl = {x: 90, w: 1020, depth: 150};
+          return [
+            {envelope: true, frameEdge: 'top', edgeY: 75, x: 90, y: 225, w: 1020, h: first, rise: 150},
+            {envelope: true, frameEdge: 'bottom', edgeY: 1715, x: 90, y: bottom, w: 1020, h: second, bowl},
+            {wave: true, x: 230, y: bottom - third, w: 740, h: third, bowl},
+            {wave: true, x: 330, y: bottom - third - address, w: 540, h: address, bowl}
+          ];
+        },
+        footerY: g => {
+          const address = GRIDS.outdoors.slots(g)[3];
+          return address.y + waveOffset(address, 0) - 40;
+        }
+      }
+    };
+    GRIDS.arenaV4 = {
+      ...GRIDS.arenaV3,
+      wordOrder: [0, 1, [2, 3, 4]],
+      slots: g => {
+        const [top, bottom] = GRIDS.arenaV3.slots(g);
+        const frame = GRIDS.arenaV3.frame;
+        const inset = 38;
+        const x = frame.x + inset;
+        const w = frame.w - 2 * inset;
+        const arcWidth = top.w + .28 * (frame.w - top.w);
+        const addressHeight = 125 * g;
+        return [
+          {...top, x, w, arcWidth},
+          {...bottom, x, w, arcWidth},
+          {x: 200, y: 900 - addressHeight / 2, w: 800, h: addressHeight, rot: 0,
+            naturalLength: true, align: 'center', fullAddress: true}
+        ];
+      }
+    };
+    const thirdSpaceLift = 150;
+    GRIDS.thirdSpaceV3 = {
+      ...GRIDS.thirdSpaceV2,
+      slots: g => {
+        const [first, second, third, address] = GRIDS.thirdSpaceV2.slots(g);
+        const bottomTrim = 35 * g;
+        const bottomAmplitude = 100 * g;
+        const cornerOffset = (thirdSpaceLift + bottomTrim) / bottomAmplitude;
+        return [
+          {...first, y: first.y - thirdSpaceLift},
+          {...second, y: second.y - thirdSpaceLift},
+          {...third, y: third.y - thirdSpaceLift, h: third.h - bottomTrim,
+            bottomAmplitude,
+            bottomProfile: [[0, -.5], [.48, .55], [.62, .65], [1, cornerOffset]]},
+          address
+        ];
+      },
+      footerY: g => GRIDS.thirdSpaceV2.footerY(g) - thirdSpaceLift
+    };
+    GRIDS.thirdSpaceV4 = {
+      ...GRIDS.thirdSpaceV3,
+      slots: g => {
+        const [first, second, third] = GRIDS.thirdSpaceV3.slots(g);
+        const {x, y, w} = GRIDS.thirdSpaceV3.frame;
+        const addressGrowth = Math.min(g, 1.1);
+        return [
+          first, second, third,
+          {envelope: true, flowing: true, x, y, w, h: 220 * addressGrowth,
+            amplitude: 0, phase: 0, bottomAmplitude: 100 * addressGrowth,
+            bottomProfile: [[0, .3], [.4, -.8], [1, .85]]}
+        ];
+      }
+    };
+    const activeGrid = () => GRIDS[VENUE_TYPES[S.type]?.[2]] || GRIDS.club;
+    /* ================= STATE ================= */
+    const $ = id => document.getElementById(id),
+      YEAR = new Date().getFullYear();
+    const esc = s => s.replace(/[&<>"]/g, c => ({
+      '&': '&amp;',
+      '<': '&lt;',
+      '>': '&gt;',
+      '"': '&quot;'
+    } [c]));
+    // Exports embed the scans. The live preview points to reusable image URLs.
+    const DEFAULT_TEXTURE_PATH = 'images/postcard-screen-1830.jpg';
+    const WHITE_TEXTURE_PATH = 'images/postcard-highlight-1830.jpg';
+    const PAPER_TEXTURE_PATH = 'images/postcard-paper-1830.jpg';
+    let postcardTexture = '';
+    let whiteTexture = '';
+    let thinCheapPaperTexture = '';
+    const loadTexture = path =>
+      fetch(encodeURI(path)).then(response => {
+        if (!response.ok) throw new Error('Postcard texture unavailable');
+        return response.blob();
+      }).then(blob => new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = reject;
+        reader.readAsDataURL(blob);
+      }));
+    const postcardTextureReady = Promise.all([
+      loadTexture(DEFAULT_TEXTURE_PATH).then(texture => {
+        if (!postcardTexture) postcardTexture = texture;
+      }).catch(() => {}),
+      loadTexture(WHITE_TEXTURE_PATH).then(texture => {
+        whiteTexture = texture;
+      }).catch(() => {}),
+      loadTexture(PAPER_TEXTURE_PATH).then(texture => {
+        thinCheapPaperTexture = texture;
+      }).catch(() => {})
+    ]);
+    const DEF = {
+      name: "Stookey's Blue Room",
+      addr: "108 Bush St",
+      hood: "Union Square",
+      years: YEAR - 1984,
+      cap: 300,
+      ticketPrice: 30,
+      artistType: 'mixed',
+      ownership: 'independent',
+      venueStatus: 'Open!',
+      type: 0,
+      genres: [3],
+      seed: 0,
+      grain: 66,
+      colorStyle: "offsetOwnershipRounding",
+      vectorOutlines: true,
+      cornerRadius: null,
+      latitude: null,
+      longitude: null,
+      guides: false,
+      pack: 1,
+      splitContainers: 0,
+      swap: false,
+      spread: 0,
+      slab: 0,
+      hideFooter: true,
+      bottomLabels: true,
+      bottomLabelOffset: 12,
+      contrastBottomLabels: true
+    };
+    const randomPostcard = postcards => postcards[Math.floor(Math.random() * postcards.length)];
+    const venuePresets = typeof POSTCARD_PRESETS === 'undefined' ? [] : POSTCARD_PRESETS;
+    let S,
+      DF = null,
+      bottomLabelFont = null,
+      err = '';
+
+    /* ================= NAME FITTING ================= */
+    // Group short words, then reduce to the number of name slots in the selected grid.
+    function splitName(name, c = CFG) {
+      let g = name.trim().toUpperCase().split(/\s+/).filter(Boolean);
+      const count = c.nameSlots || 3;
+      if (count >= 3 && /^MR\.? TIPPLE['’]?S JAZZ CLUB$/.test(g.join(' '))) {
+        return [g.slice(0, 2).join(' '), g[2], g[3], ...Array(count - 3).fill('')];
+      }
+      if (count >= 3 && /^LION['’]?S DEN BAR AND LOUNGE$/.test(g.join(' '))) {
+        return [g.slice(0, 2).join(' '), g.slice(2, 4).join(' '), g[4], ...Array(count - 3).fill('')];
+      }
+      if (count >= 3 && g.join(' ') === 'MUSIC CITY STARFACTORY') {
+        return ['MUSIC CITY', 'STAR', 'FACTORY', ...Array(count - 3).fill('')];
+      }
+      if (count >= 3 && g.join(' ') === 'THRILLHOUSE RECORDS') {
+        return ['THRILL', 'HOUSE', 'RECORDS', ...Array(count - 3).fill('')];
+      }
+      if (count === 3 && g.join(' ') === 'MABUHAY GARDENS') {
+        return ['MABUHAY', 'GAR', 'DENS'];
+      }
+      if (count === 3 && g.join(' ') === 'CLUB DARC') {
+        return ['CLUB', 'DA', 'RC'];
+      }
+      if (count === 4 && /^FEINSTEIN['’]?S AT THE NIKKO$/.test(g.join(' '))) {
+        return [g[0].slice(0, 4), g[0].slice(4), g.slice(1, 3).join(' '), g[3]];
+      }
+      if (count >= 3 && g.join(' ') === 'SF CONSERVATORY OF MUSIC') {
+        return ['SF CON', 'SERVATORY', 'OF MUSIC', ...Array(count - 3).fill('')];
+      }
+      if (count === 4) {
+        const splitTitle = {
+          'THE FILLMORE': ['TH', 'E', 'FILL', 'MORE'],
+          'THE WARFIELD': ['TH', 'E', 'WAR', 'FIELD'],
+          'THE MASONIC': ['TH', 'E', 'MASO', 'NIC']
+        }[g.join(' ')];
+        if (splitTitle) return splitTitle;
+      }
+      if (count === 4 && g.join(' ') === 'DAVIES SYMPHONY HALL') {
+        return ['DAV', 'IES', 'SYMPHONY', 'HALL'];
+      }
+      if (c.splitWords && count >= 3 && g.join(' ') === 'TEMPLE NIGHTCLUB') {
+        return ['TEMPLE', 'NIGHT', 'CLUB', ...Array(count - 3).fill('')];
+      }
+      const len = s => s.replace(/ /g, '').length;
+      const minPair = () => {
+        let b = 0,
+          m = 1e9;
+        for (let i = 0; i < g.length - 1; i++) {
+          const l = len(g[i]) + len(g[i + 1]);
+          if (l < m) {
+            m = l;
+            b = i
+          }
+        }
+        return [b, m]
+      };
+      const merge = b => g.splice(b, 2, g[b] + ' ' + g[b + 1]);
+      while (!c.splitWords && g.length > 1) {
+        const [b, m] = minPair();
+        if (m >= c.packBelow) break;
+        merge(b)
+      } // pack short words
+      while (g.length > count) merge(minPair()[0]);
+      if (c.splitWords && g.length < count) {
+        // Allocate extra containers to the longest words before dividing them evenly.
+        const parts = g.map(() => 1),
+          letters = word => [...word].filter(c => /[\p{L}\p{N}]/u.test(c)).length;
+        let used = g.length;
+        while (used < count) {
+          let best = -1;
+          g.forEach((word, i) => {
+            if (word.includes(' ') || letters(word) < (parts[i] + 1) * 2) return;
+            if (best < 0 || word.length / parts[i] > g[best].length / parts[best]) best = i;
+          });
+          if (best < 0) break;
+          parts[best]++; used++;
+        }
+        g = g.flatMap((word, i) => {
+          const out = [];
+          let rest = [...word];
+          for (let remaining = parts[i]; remaining > 1; remaining--) {
+            let cut = -1, score = Infinity;
+            for (let j = 1; j < rest.length; j++) {
+              const left = rest.slice(0, j).join(''), right = rest.slice(j).join('');
+              if (letters(left) < 2 || letters(right) < 2 * (remaining - 1) ||
+                  /['’]$/.test(left) || /^['’]/.test(right)) continue;
+              const distance = Math.abs(j - rest.length / remaining);
+              if (distance < score) {cut = j; score = distance;}
+            }
+            if (cut < 0) break;
+            out.push(rest.slice(0, cut).join('')); rest = rest.slice(cut);
+          }
+          return [...out, rest.join('')];
+        });
+      }
+      return Array.from({length: count}, (_, i) => g[i] || '');
+    }
+    console.table(["Slim's", "Blue Room", "Bar of Gold", "Bimbo's 365 Club",
+      "The Great American Music Hall"
+    ].map(n => ({
+      n,
+      slots: splitName(n).join(' / ')
+    })));
+
+    /* ================= TYPE LAYOUT ================= */
+    // Share the expanded serif range between type sizing and grid geometry:
+    // young venues compress the serifs; older venues stretch them farther.
+    const yearSlabGrowth = () => -75 + 405 * (Math.min(200, Math.max(1, S.years)) - 1) / 199;
+    const slabGrowth = () => S.slab + yearSlabGrowth();
+    const typeGrowth = () => (700 + 2 * slabGrowth()) / 700;
+    let typeClipId = 0;
+    // Fit the cross-axis to the band; natural-length grids only condense on overflow.
+    function textFit(slot, x0, x1, y0, y1) {
+      if (slot.sharedFit) {
+        const length = slot.rot ? slot.h : slot.w,
+          thickness = slot.rot ? slot.w : slot.h,
+          scale = Math.min(length/slot.sharedFit.width, thickness/slot.sharedFit.height),
+          offset = (length-(x1-x0)*scale)/2;
+        return `translate(${offset} 0) scale(${scale} ${scale}) translate(${-x0} ${-slot.sharedFit.top})`;
+      }
+      const length = slot.rot ? slot.h : slot.w,
+        thickness = slot.rot ? slot.w : slot.h,
+        width = x1 - x0 || 1,
+        sx = slot.naturalLength ? Math.min(1, length / width) : length / width,
+        sy = thickness / (y1 - y0 || 1),
+        // CCW words finish at the upper corner and extend downward as they grow.
+        offset = slot.align === 'center' ? (length - width * sx) / 2 :
+          slot.align === 'right' || (slot.naturalLength && slot.rot < 0) ? length - width * sx : 0;
+      return `translate(${offset} 0) scale(${sx} ${sy}) translate(${-x0} ${-y0})`;
+    }
+    // Follow font curves closely in postcard units; retain the original straight edges.
+    function fontOutlinePath(commands, sx, sy, warp) {
+      const tolerance = .06, contours = [];
+      let points = [], current;
+      const scaled = (x, y) => ({x: x * sx, y: y * sy});
+      const addLine = (start, end) => {
+        const steps = warp ? Math.max(1, Math.ceil(Math.abs(end.x - start.x) / 2)) : 1;
+        for (let i = 1; i <= steps; i++) {
+          const t = i / steps;
+          points.push({x: start.x + (end.x - start.x) * t, y: start.y + (end.y - start.y) * t});
+        }
+      };
+      const distance = (p, a, b) => {
+        const dx = b.x - a.x, dy = b.y - a.y;
+        const t = Math.max(0, Math.min(1,
+          ((p.x-a.x)*dx + (p.y-a.y)*dy) / (dx*dx + dy*dy || 1)));
+        return Math.hypot(p.x-a.x-t*dx, p.y-a.y-t*dy);
+      };
+      const simplify = list => {
+        if (list.length <= 2) return list;
+        let index = 0, max = tolerance;
+        for (let i = 1; i < list.length-1; i++) {
+          const d = distance(list[i], list[0], list[list.length-1]);
+          if (d > max) { max = d; index = i; }
+        }
+        return index ? simplify(list.slice(0, index+1)).slice(0, -1)
+          .concat(simplify(list.slice(index))) : [list[0], list[list.length-1]];
+      };
+      const finish = () => {
+        if (warp && points.length > 1) {
+          addLine(points[points.length - 1], points[0]);
+          points.pop();
+          points = points.map(warp);
+        }
+        if (points.length < 3) { points = []; return; }
+        // Split a closed ring at its farthest vertex to preserve both sides.
+        let split = 1;
+        for (let i = 2; i < points.length; i++) {
+          if (Math.hypot(points[i].x-points[0].x, points[i].y-points[0].y) >
+              Math.hypot(points[split].x-points[0].x, points[split].y-points[0].y)) split = i;
+        }
+        const ring = simplify(points.slice(0, split+1)).slice(0, -1)
+          .concat(simplify(points.slice(split).concat(points[0])).slice(0, -1));
+        contours.push('M ' + ring.map(p => `${(warp ? p.x : p.x/sx).toFixed(3)} ${(warp ? p.y : p.y/sy).toFixed(3)}`).join(' L ') + ' Z');
+        points = [];
+      };
+      for (const c of commands) {
+        if (c.type === 'Z') { finish(); continue; }
+        const end = scaled(c.x, c.y);
+        if (c.type === 'M') { finish(); points = [end]; }
+        else if (c.type === 'L') {
+          if (warp) addLine(current, end);
+          else points.push(end);
+        }
+        else if (c.type === 'Q' || c.type === 'C') {
+          const start = current, a = scaled(c.x1, c.y1),
+            b = c.type === 'C' ? scaled(c.x2, c.y2) : a;
+          const length = Math.hypot(a.x-start.x, a.y-start.y) +
+            Math.hypot(b.x-a.x, b.y-a.y) + Math.hypot(end.x-b.x, end.y-b.y);
+          const steps = Math.max(2, Math.ceil(length/2));
+          for (let i = 1; i <= steps; i++) {
+            const t = i/steps, u = 1-t;
+            points.push(c.type === 'Q' ? {
+              x: u*u*start.x + 2*u*t*a.x + t*t*end.x,
+              y: u*u*start.y + 2*u*t*a.y + t*t*end.y
+            } : {
+              x: u*u*u*start.x + 3*u*u*t*a.x + 3*u*t*t*b.x + t*t*t*end.x,
+              y: u*u*u*start.y + 3*u*u*t*a.y + 3*u*t*t*b.y + t*t*t*end.y
+            });
+          }
+        }
+        current = end;
+      }
+      finish();
+      return contours.join(' ');
+    }
+    // returns array of fn(extraAttrs)->svg markup (one per glyph)
+    // Fit text into a grid slot. Loaded fonts produce glyph paths; the fallback uses SVG text.
+    function setText(s, text, warp) {
+      if (!text) return [];
+      const L = s.rot ? s.h : s.w,
+        T = s.rot ? s.w : s.h;
+      const tf = !s.rot ? `translate(${s.x} ${s.y})` : s.rot < 0 ?
+        `translate(${s.x} ${s.y+s.h}) rotate(-90)` : `translate(${s.x+s.w} ${s.y}) rotate(90)`;
+      if (!DF) {
+        const ctx = document.createElement('canvas').getContext('2d'),
+          family = 'manicotti, "Rubik Mono One", Impact, sans-serif';
+        ctx.font = `400 100px ${family}`;
+        const capRatio = (ctx.measureText('H').actualBoundingBoxAscent || 72) / 100,
+          cap = T / typeGrowth(),
+          fs = cap / capRatio,
+          top = -cap * 550 / 700,
+          bottom = -cap * 150 / 700,
+          growth = 1 + slabGrowth() / 150,
+          stretchY = y => y < top ? top + (y - top) * growth :
+            y > bottom ? bottom + (y - bottom) * growth : y;
+        ctx.font = `400 ${fs}px ${family}`;
+        if (s.sharedAddress) {
+          const reference = ctx.measureText('H0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ'),
+            top = stretchY(-(reference.actualBoundingBoxAscent || cap)),
+            bottom = stretchY(reference.actualBoundingBoxDescent || 0);
+          s = {...s, sharedFit: {
+            width: Math.max(...s.addressTexts.map(t => ctx.measureText(t).width), 1),
+            height: bottom-top, top
+          }};
+        }
+        let advance = 0;
+        const glyphs = [...text].map(c => {
+          const m = ctx.measureText(c), x = advance;
+          advance += m.width;
+          return {c, x, m};
+        });
+        const ink = glyphs.filter(g => g.c.trim()),
+          x0 = Math.min(...ink.map(g => g.x - (g.m.actualBoundingBoxLeft || 0))),
+          x1 = Math.max(...ink.map(g => g.x + (g.m.actualBoundingBoxRight ?? g.m.width))),
+          y0 = stretchY(-Math.max(...ink.map(g => g.m.actualBoundingBoxAscent || cap))),
+          y1 = stretchY(Math.max(...ink.map(g => g.m.actualBoundingBoxDescent || 0))),
+          fit = textFit(s, x0, x1, y0, y1);
+        return glyphs.map(({c, x}) => ex => {
+          const id = `serif-${typeClipId++}`;
+          return `<g transform="${tf} ${fit}"><defs>
+            <clipPath id="${id}-top"><rect x="${-advance}" y="${-fs * 4}" width="${advance * 3}" height="${top + fs * 4}"/></clipPath>
+            <clipPath id="${id}-middle"><rect x="${-advance}" y="${top}" width="${advance * 3}" height="${bottom - top}"/></clipPath>
+            <clipPath id="${id}-bottom"><rect x="${-advance}" y="${bottom}" width="${advance * 3}" height="${fs * 4}"/></clipPath>
+            </defs>${['top', 'middle', 'bottom'].map(band => {
+              const scale = band === 'middle' ? 1 : growth,
+                anchor = band === 'top' ? top : bottom;
+              return `<g transform="translate(0 ${anchor}) scale(1 ${scale}) translate(0 ${-anchor})"><g clip-path="url(#${id}-${band})"><text ${ex} x="${x}" y="0" font-family="manicotti,Rubik Mono One,Impact,sans-serif" font-weight="400" font-style="normal" font-size="${fs}">${esc(c)}</text></g></g>`;
+            }).join('')}</g>`;
+        });
+      }
+      const u = DF.unitsPerEm,
+        capUnits = DF.charToGlyph('H').getBoundingBox().y2,
+        fs = T / typeGrowth() / (capUnits / u),
+        k = fs / u,
+        stretchY = y => {
+          const yf = -y / k,
+            top = capUnits * 550 / 700,
+            bottom = capUnits * 150 / 700,
+            scale = 1 + slabGrowth() / 150;
+          return -k * (yf > top ? top + (yf - top) * scale :
+            yf < bottom ? bottom + (yf - bottom) * scale : yf);
+        };
+      if (s.sharedAddress) {
+        const reference = DF.getPath('H0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', 0, 0, fs).getBoundingBox(),
+          top = stretchY(reference.y1), bottom = stretchY(reference.y2);
+        s = {...s, sharedFit: {
+          width: Math.max(...s.addressTexts.map(t => DF.getAdvanceWidth(t, fs)), 1),
+          height: bottom-top, top
+        }};
+      }
+      let x = 0;
+      const paths = [...text].map(c => {
+        const glyph = DF.charToGlyph(c), path = glyph.getPath(x, 0, fs);
+        x += glyph.advanceWidth * k;
+        let adjustY = stretchY;
+        if (c === 'O') {
+          // Keep a quarter of the font's optical overshoot before stretching the slabs.
+          const {y1, y2} = path.getBoundingBox();
+          const top = y1 + Math.max(0, -capUnits * k - y1) * .75;
+          const bottom = y2 - Math.max(0, y2) * .75;
+          const scale = (bottom - top) / (y2 - y1 || 1);
+          adjustY = y => stretchY(top + (y - y1) * scale);
+        }
+        path.commands.forEach(command => {
+          for (const key of ['y', 'y1', 'y2']) {
+            if (key in command) command[key] = adjustY(command[key]);
+          }
+        });   
+        return path;
+      }).filter(path => path.commands.length);
+      const boxes = paths.map(path => path.getBoundingBox()),
+        firstBox = boxes[0], lastBox = boxes[boxes.length - 1],
+        x0 = s.splitGlyph === 'right' ? (firstBox.x1 + firstBox.x2) / 2 : Math.min(...boxes.map(b => b.x1)),
+        x1 = s.splitGlyph === 'left' ? (lastBox.x1 + lastBox.x2) / 2 : Math.max(...boxes.map(b => b.x2)),
+        y0 = Math.min(...boxes.map(b => b.y1)),
+        y1 = Math.max(...boxes.map(b => b.y2)),
+        fit = textFit(s, x0, x1, y0, y1);
+      const sharedScale = s.sharedFit ? Math.min(L/s.sharedFit.width,T/s.sharedFit.height) : null,
+        fitX = sharedScale ?? (s.naturalLength ? Math.min(1, L / (x1-x0 || 1)) : L / (x1-x0 || 1)),
+        fitY = sharedScale ?? T / (y1-y0 || 1);
+      if (warp) {
+        const fitSplitX = x => {
+          if (!s.splitHalfWidth) return x;
+          const leftHalf = s.splitGlyph === 'left';
+          const box = leftHalf ? lastBox : firstBox;
+          const halfWidth = (box.x2 - box.x1) * fitX / 2;
+          if (!halfWidth || halfWidth >= L) return x;
+          const fromSeam = leftHalf ? L - x : x;
+          const distance = fromSeam <= halfWidth ? fromSeam * s.splitHalfWidth / halfWidth :
+            s.splitHalfWidth + (fromSeam - halfWidth) * (L - s.splitHalfWidth) / (L - halfWidth);
+          return leftHalf ? L - distance : distance;
+        };
+        const warpPoint = p => warp(fitSplitX(p.x - x0 * fitX), p.y - y0 * fitY);
+        const outlines = paths.map(path => fontOutlinePath(path.commands, fitX, fitY, warpPoint));
+        if (!s.splitGlyph) return outlines.map(outline => ex => `<path ${ex} transform="${tf}" d="${outline}"/>`);
+        return [ex => {
+          const id = `split-glyph-${typeClipId++}`;
+          return `<g transform="${tf}"><defs><clipPath id="${id}"><rect x="0" y="-${T}" width="${L}" height="${3 * T}"/></clipPath></defs><g clip-path="url(#${id})">${outlines.map(outline => `<path ${ex} d="${outline}"/>`).join('')}</g></g>`;
+        }];
+      }
+      return paths.map(path => {
+        let outline;
+        return ex => {
+          const geometric = ex.includes('data-offset-outline');
+          if (geometric && outline === undefined) outline = fontOutlinePath(path.commands, fitX, fitY);
+          return `<path ${ex} transform="${tf} ${fit}" d="${geometric ? outline : path.toPathData(3)}"/>`;
+        };
+      });
+    }
+    // A half-ring includes both straight legs and the curved end, split at mid-height.
+    function ringPoint(radius, distance, bottom, upperCenter = 585, lowerCenter = 1050) {
+      const arcEnd = Math.PI * radius / 2,
+        halfLength = Math.PI * radius + lowerCenter-upperCenter;
+      // Side-centered labels may continue around either neighboring curved end.
+      if (Math.abs(distance) > halfLength / 2) {
+        const otherDistance = distance < 0 ? -halfLength - distance : halfLength - distance,
+          point = ringPoint(radius, otherDistance, !bottom, upperCenter, lowerCenter);
+        return {...point, degrees: point.degrees + 180};
+      }
+      if (distance < -arcEnd) {
+        const leg = -distance - arcEnd;
+        return {x: 600 - radius, y: bottom ? lowerCenter - leg : upperCenter + leg,
+          degrees: bottom ? 90 : -90};
+      }
+      if (distance > arcEnd) {
+        const leg = distance - arcEnd;
+        return {x: 600 + radius, y: bottom ? lowerCenter - leg : upperCenter + leg,
+          degrees: bottom ? -90 : 90};
+      }
+      const angle = distance / radius;
+      return {x: 600 + radius * Math.sin(angle),
+        y: bottom ? lowerCenter + radius * Math.cos(angle) : upperCenter - radius * Math.cos(angle),
+        degrees: (bottom ? -angle : angle) * 180 / Math.PI};
+    }
+    // Place glyphs by arc distance; each glyph follows its path's tangent.
+    // Reuse the slab renderer so hosted and uploaded fonts share years behavior.
+    function setRadialText(slot, text) {
+      if (!text) return [];
+      const upperCenter = slot.upperCenter ?? 585, lowerCenter = slot.lowerCenter ?? 1050,
+        straight = lowerCenter-upperCenter,
+        thickness = slot.h,
+        ctx = document.createElement('canvas').getContext('2d');
+      ctx.font = '400 100px manicotti, "Rubik Mono One", Impact, sans-serif';
+      const capRatio = DF ? DF.charToGlyph('H').getBoundingBox().y2 / DF.unitsPerEm :
+          (ctx.measureText('H').actualBoundingBoxAscent || 72) / 100,
+        fs = thickness / typeGrowth() / capRatio;
+      ctx.font = `400 ${fs}px manicotti, "Rubik Mono One", Impact, sans-serif`;
+      const chars = [...text],
+        widths = chars.map(c => DF ? DF.getAdvanceWidth(c, fs) : ctx.measureText(c).width),
+        total = widths.reduce((sum, width) => sum + width, 0),
+        // Keep natural widths; only condense after the whole half-ring is used.
+        sideLength = slot.startY == null ? straight/2 :
+          slot.radial === 'bottom' ? lowerCenter - slot.startY : slot.startY - upperCenter,
+        available = slot.pathAlign === 'side-center' ?
+          Math.PI * slot.radius + straight - thickness : Math.PI * slot.radius + 2 * sideLength - thickness,
+        fit = Math.min(1, available / (total || 1)),
+        sideCenter = -Math.PI * slot.radius / 2 - sideLength;
+      // Center the whole address on the side's page-center point, not its first glyph.
+      let distance = slot.pathAlign === 'side-center' ? sideCenter - total * fit / 2 :
+        slot.pathAlign === 'start' ? sideCenter : -total * fit / 2;
+      if (slot.pathAlign === 'side-center') {
+        const visualCenter = start => {
+          let cursor = start, minY = Infinity, maxY = -Infinity;
+          chars.forEach((c, i) => {
+            const width = widths[i] * fit,
+              center = cursor + width / 2,
+              point = ringPoint(slot.radius, slot.reverse ? -center : center, slot.radial === 'bottom', upperCenter, lowerCenter),
+              angle = point.degrees * Math.PI / 180,
+              extent = Math.abs(Math.sin(angle)) * width / 2 +
+                Math.abs(Math.cos(angle)) * thickness / 2;
+            cursor += width;
+            if (!c.trim()) return;
+            minY = Math.min(minY, point.y - extent);
+            maxY = Math.max(maxY, point.y + extent);
+          });
+          return (minY + maxY) / 2;
+        };
+        // Slide along the ring until the rotated lettering's visible bounds balance.
+        const range = (Math.PI * slot.radius + straight) / 4,
+          target = slot.startY ?? 900;
+        let low = distance - range, high = distance + range;
+        for (let i = 0; i < 40; i++) {
+          const middle = (low + high) / 2,
+            error = visualCenter(middle) - target;
+          if (error * (slot.reverse ? 1 : -1) < 0) low = middle;
+          else high = middle;
+        }
+        distance = (low + high) / 2;
+      }
+      return chars.flatMap((c, i) => {
+        const width = widths[i] * fit,
+          center = distance + width / 2,
+          point = ringPoint(slot.radius, slot.reverse ? -center : center, slot.radial === 'bottom', upperCenter, lowerCenter),
+          {x, y} = point,
+          degrees = point.degrees + (slot.reverse ? 180 : 0);
+        distance += width;
+        if (!c.trim()) return [];
+        const glyph = setText({x: -width / 2, y: -thickness / 2,
+          w: width, h: thickness, rot: 0}, c);
+        return glyph.map(render => ex =>
+          `<g transform="translate(${x} ${y}) rotate(${degrees})">${render(ex)}</g>`);
+      });
+    }
+    // Warp the entire text band with a continuous vertical bow. Narrow vector
+    // slices shear the original lettering instead of rotating individual glyphs.
+    // Smooth asymmetric waves through reference-shaped crests and troughs.
+    function profileWave(profile, t) {
+      const slopes = profile.map(([x,y], i) => {
+        const before = profile[Math.max(0,i-1)], after = profile[Math.min(profile.length-1,i+1)];
+        if (i === 0 || i === profile.length-1) return (after[1]-before[1])/(after[0]-before[0]);
+        const left = (y-before[1])/(x-before[0]), right = (after[1]-y)/(after[0]-x);
+        return left*right <= 0 ? 0 : 2*left*right/(left+right);
+      });
+      let i = 0;
+      while (i < profile.length-2 && t > profile[i+1][0]) i++;
+      const [x0,y0] = profile[i], [x1,y1] = profile[i+1],
+        width = x1-x0, u = Math.max(0,Math.min(1,(t-x0)/width));
+      return (2*u*u*u-3*u*u+1)*y0 + (u*u*u-2*u*u+u)*width*slopes[i] +
+        (-2*u*u*u+3*u*u)*y1 + (u*u*u-u*u)*width*slopes[i+1];
+    }
+    function waveOffset(slot, x) {
+      if (slot.stadiumCap) return envelopeBounds(slot, x).top;
+      if (slot.flowing) {
+        return slot.amplitude * (slot.profile ? profileWave(slot.profile, x/slot.w) :
+          Math.cos(2 * Math.PI * (x / slot.w - slot.phase)));
+      }
+      if (slot.bowl) {
+        const t = (slot.x + x - slot.bowl.x) / slot.bowl.w;
+        return 4 * slot.bowl.depth * t * (1 - t);
+      }
+      const t = x / slot.w;
+      return -4 * slot.rise * t * (1 - t);
+    }
+    // Map the address's bottom to the two title arches; its top remains flat.
+    function envelopeHeight(slot, x) {
+      const half = slot.w / 2,
+        local = x <= half ? x : x - half,
+        t = local / half;
+      return slot.bottom - slot.y - 4 * slot.rise * t * (1 - t);
+    }
+    // Keep the inner wave while stretching the outer edge to the frame.
+    function envelopeBounds(slot, x) {
+      if (slot.stadiumCap) {
+        const dx = (x / slot.w - .5) * (slot.arcWidth ?? slot.w),
+          outer = Math.sqrt(Math.max(0, slot.radius*slot.radius-dx*dx)),
+          inner = Math.sqrt(Math.max(0, slot.innerRadius*slot.innerRadius-dx*dx));
+        if (slot.outsideStadium) return slot.stadiumCap === 'top' ? {
+          top: 75-slot.y, bottom: slot.centerY-outer-slot.y
+        } : {
+          top: slot.centerY+outer-slot.y, bottom: (slot.frameBottom ?? 1715)-slot.y
+        };
+        return slot.stadiumCap === 'top' ? {
+          top: slot.centerY-outer-slot.y, bottom: slot.centerY-inner-slot.y
+        } : {
+          top: slot.centerY+inner-slot.y, bottom: slot.centerY+outer-slot.y
+        };
+      }
+      if (slot.flowing) {
+        const constrain = offset => Math.max(slot.frameTop ?? -Infinity,
+          Math.min(slot.frameBottom ?? Infinity, slot.y + offset)) - slot.y;
+        return {
+          top: constrain(waveOffset(slot, x)),
+          bottom: constrain(slot.h + slot.bottomAmplitude *
+            (slot.bottomProfile ? profileWave(slot.bottomProfile, x/slot.w) :
+              Math.cos(2 * Math.PI * (x / slot.w - slot.bottomPhase))))
+        };
+      }
+      if (slot.frameEdge === 'top') {
+        return {top: slot.edgeY - slot.y, bottom: slot.h + waveOffset(slot, x)};
+      }
+      if (slot.frameEdge === 'bottom') {
+        return {top: waveOffset(slot, x), bottom: slot.edgeY - slot.y};
+      }
+      return {top: 0, bottom: envelopeHeight(slot, x)};
+    }
+    function setWaveText(slot, text) {
+      if (!text) return [];
+      if (DF) {
+        return setText({...slot, rot: 0}, text, (x, y) => {
+          if (!slot.envelope) return {x, y: y + waveOffset(slot, x)};
+          const {top, bottom} = envelopeBounds(slot, x);
+          return {x, y: top + (bottom - top) * y / slot.h};
+        });
+      }
+      // Live fallback text uses slices until the vector font is available.
+      const source = setText({x: 0, y: 0, w: slot.w, h: slot.h, rot: 0}, text),
+        slices = slot.envelope || slot.flowing ? 512 : 128,
+        step = slot.w / slices;
+      return [ex => {
+        const id = `warp-${typeClipId++}`,
+          clips = [], pieces = [];
+        for (let i = 0; i < slices; i++) {
+          const x0 = i * step, x1 = (i + 1) * step,
+            y0 = waveOffset(slot, x0), y1 = waveOffset(slot, x1),
+            slope = (y1 - y0) / step,
+            intercept = y0 - slope * x0;
+          clips.push(`<clipPath id="${id}-${i}" clipPathUnits="userSpaceOnUse"><rect x="${x0}" y="-2" width="${step + (i < slices - 1 ? 1.5 : 0)}" height="${slot.h + 4}"/></clipPath>`);
+          const bounds = slot.envelope ? envelopeBounds(slot, (x0 + x1) / 2) : null,
+            matrix = bounds ?
+              `1 0 0 ${(bounds.bottom - bounds.top) / slot.h} 0 ${bounds.top}` :
+              `1 ${slope} 0 1 0 ${intercept}`;
+          pieces.push(`<g transform="matrix(${matrix})"><g clip-path="url(#${id}-${i})"><use href="#${id}-source"/></g></g>`);
+        }
+        return `<g transform="translate(${slot.x} ${slot.y})"><defs><g id="${id}-source">${source.map(render => render(ex)).join('')}</g>${clips.join('')}</defs>${pieces.join('')}</g>`;
+      }];
+    }
+    function footer(k = CFG.ink) {
+      if (S.hideFooter) return '';
+      const grid = activeGrid(),
+        y = grid.footerY ? grid.footerY(typeGrowth()) : CFG.footerY,
+        sz = CFG.footerSize;
+      const frame = grid.frame,
+        inset = 24;
+      return [
+        [S.hood.toUpperCase(), frame.x + inset, y, 'start'],
+        [S.name.toUpperCase(), frame.x + frame.w / 2, y - 60, 'middle'],
+        ['OPENED ' + (S.opened ?? YEAR - S.years), frame.x + frame.w - inset, y, 'end']
+      ].map(([t, x, baseline, a]) => {
+        return `<text x="${x}" y="${baseline}" text-anchor="${a}" font-family="Roboto Condensed,Arial Narrow,Helvetica Neue,Arial,sans-serif" font-weight="400" font-size="${sz}" fill="${k}">${esc(t)}</text>`
+      }).join('');
+    }
+
+    const labelRgb = color => color.slice(1).match(/../g).map(value => parseInt(value, 16));
+    const bottomLabelBaseline = inset => 1724 + (S.bottomLabelOffset || 0) - inset / 2;
+
+    function labelGradientColor(stops, position) {
+      const index = stops.findIndex(([, offset]) => offset >= position);
+      if (index <= 0) return labelRgb(stops[index < 0 ? stops.length - 1 : 0][0]);
+      const [start, low] = stops[index - 1];
+      const [end, high] = stops[index];
+      const mix = (position - low) / (high - low);
+      const endRgb = labelRgb(end);
+      return labelRgb(start).map((value, i) => value + (endRgb[i] - value) * mix);
+    }
+
+    function contrastingLabelColor(preferred, palette, backgrounds) {
+      const luminance = rgb => {
+        const [r, g, b] = rgb.map(value => {
+          const channel = value / 255;
+          return channel <= .04045 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4;
+        });
+        return .2126 * r + .7152 * g + .0722 * b;
+      };
+      const backgroundLuminances = backgrounds.map(luminance);
+      const contrast = color => {
+        const ink = luminance(labelRgb(color));
+        return Math.min(...backgroundLuminances.map(background =>
+          (Math.max(background, ink) + .05) / (Math.min(background, ink) + .05)));
+      };
+      const minimumContrast = 3;
+      if (preferred && contrast(preferred) >= minimumContrast) return preferred;
+      const best = palette.reduce((current, color) => contrast(color) > contrast(current) ? color : current);
+      return contrast(best) >= minimumContrast ? best : '#ffffff';
+    }
+
+    function bottomLabels(left, right, inset, palette, backgrounds) {
+      const name = S.name.trim();
+      const address = S.addr.trim().replace(/\s+/g, ' ');
+      const maxSize = 42;
+      const baseline = bottomLabelBaseline(inset);
+      const venueLabelColor = /^mercury caf[eé]$/i.test(name) ? '#04A9E1' :
+        /^madrone(?: art bar)?$/i.test(name) ? '#089F4D' :
+        /^sfjazz center$/i.test(name) ? '#E6DCFD' :
+        /^caff[eèé] trieste$/i.test(name) ? '#FC8A24' :
+        /^(?:golden gate bandshell|bimbo['’]s 365 club)$/i.test(name) ? GENRES.find(([genre]) => genre === 'jazz')[1] :
+        /^biscuits and blues$/i.test(name) ? GENRES.find(([genre]) => genre === 'blues')[1] :
+        /^(?:lion['’]?s den(?: bar and lounge)?|(?:the )?rite spot(?: caf[eé])?)$/i.test(name) ? '#2847F2' :
+        /^(?:savoy tivoli|bender['’]?s(?: bar and grill)?)$/i.test(name) ? GENRES.find(([genre]) => genre === 'rock')[1] : null;
+      const preferred = venueLabelColor && palette.find(color => color.toLowerCase() === venueLabelColor.toLowerCase());
+      const fill = S.sampledBottomLabelColor === 'transparent' ? 'transparent' :
+        S.contrastBottomLabels ? contrastingLabelColor(preferred, palette, backgrounds) :
+          preferred || '#ffffff';
+      const label = esc([name, address].filter(Boolean).join(', '));
+      if (!bottomLabelFont) {
+        const size = Math.min(maxSize, (right - left - 32) / Math.max(1, name.length + address.length));
+        return `<g fill="${fill}" aria-label="${label}" font-family="Arial, sans-serif" font-size="${size}">
+          <text x="${left}" y="${baseline}">${esc(name)}</text>
+          <text x="${right}" y="${baseline}" text-anchor="end">${esc(address)}</text>
+        </g>`;
+      }
+      const nameBounds = bottomLabelFont.getPath(name, 0, baseline, maxSize).getBoundingBox();
+      const addressBounds = bottomLabelFont.getPath(address, 0, baseline, maxSize).getBoundingBox();
+      const width = nameBounds.x2 - nameBounds.x1 + addressBounds.x2 - addressBounds.x1;
+      const scale = Math.min(1, (right - left - 32) / Math.max(1, width));
+      const size = maxSize * scale;
+      return `<g fill="${fill}" aria-label="${label}">
+        <path d="${bottomLabelFont.getPath(name, left - nameBounds.x1 * scale, baseline, size).toPathData(1)}"/>
+        <path d="${bottomLabelFont.getPath(address, right - addressBounds.x2 * scale, baseline, size).toPathData(1)}"/>
+      </g>`;
+    }
+
+    /* ================= COLOR / FILL ================= */
+    const hash = s => {
+      let h = 0;
+      for (const c of s.trim().toUpperCase()) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+      return h % 1000
+    }; // neighborhood -> stable number
+    const prng = s => () => {
+      s |= 0;
+      s = s + 0x6D2B79F5 | 0;
+      let t = Math.imul(s ^ s >>> 15, 1 | s);
+      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+      return ((t ^ t >>> 14) >>> 0) / 4294967296
+    }; // seeded random
+    // Places color stops between lo..hi with uneven band sizes. Each color gets its own weight (color spread),
+    // stops get jitter, and some colors hold flat (solid bands). v (0..1) scales all of it; 0 = even spacing.
+    const spread = (cs, lo, hi, rnd, v) => {
+      const cw = {};
+      cs.forEach(c => {
+        if (!(c in cw)) cw[c] = .4 + rnd() * 1.6
+      });
+      const st = [],
+        gp = [];
+      cs.forEach(c => {
+        st.push(c);
+        gp.push(Math.max(.15, (1 + v * (cw[c] - 1)) * (1 + v * (rnd() - .5) * 1.2)));
+        if (rnd() < .6 * v) {
+          st.push(c);
+          gp.push(.3 + rnd() * 1.2 * v)
+        }
+      });
+      gp.pop();
+      const tot = gp.reduce((a, b) => a + b, 0) || 1;
+      let acc = 0;
+      return st.map((c, i) => {
+        const p = lo + (hi - lo) * acc / tot;
+        acc += gp[i] || 0;
+        return [c, p]
+      })
+    };
+    const isBillGrahamCivicAuditorium = () => /^bill graham civic auditorium$/i.test(S.name.trim());
+    const isPublicWorks = () => /^public works$/i.test(S.name.trim());
+    const venueGenrePalette = () => {
+      const genres = (S.genres.length ? S.genres : [3]).map(index => GENRES[index]);
+      const jazzAndSoul = genres.length === 2 &&
+        genres.some(([genre]) => genre === 'r&b/soul') &&
+        genres.some(([genre]) => genre === 'jazz');
+      const tealAndLime = genres.length === 2 &&
+        genres.some(([genre]) => genre === 'experimental') &&
+        genres.some(([genre]) => genre === 'electronic');
+      return genres.map(([genre, color]) => {
+        if (jazzAndSoul && genre === 'r&b/soul') return '#08A24E';
+        if (tealAndLime && genre === 'experimental') return '#40DEC0';
+        if (tealAndLime && genre === 'electronic') return '#A6E232';
+        if (genre === 'pop' && (isBillGrahamCivicAuditorium() ||
+          /^(?:swedish american (?:music )?hall|the royale|the castro theat(?:re|er))$/i.test(S.name.trim()))) {
+          return '#FF2E94';
+        }
+        return genre === 'hip hop' && isPublicWorks() ? '#FFE23D' : color;
+      });
+    };
+    const tint = (h, t = CFG.tint) => {
+      if (S.artistType === 'local') return h;
+      const n = parseInt(h.slice(1), 16);
+      return '#' + [16, 8, 0].map(s => Math.round(((n >> s) & 255) * (1 - t) + 255 * t).toString(16)
+        .padStart(2, '0')).join('')
+    }; // lighter tint of a genre color
+    const grad = (id, y1, y2, l) =>
+      `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="${y1}" y2="${y2}">${l.map(([c,o])=>`<stop offset="${o.toFixed(3)}" stop-color="${c}"/>`).join('')}</linearGradient>`;
+    // Design extent for mainland San Francisco; north is up and east is right.
+    // This is a normalized city diagram, not a distance-preserving map.
+    const SF_EXTENT = {west: -122.52, east: -122.35, south: 37.70, north: 37.83};
+    function projectVenue() {
+      const located = Number.isFinite(S.latitude) && Number.isFinite(S.longitude);
+      const lat = located ? S.latitude : (SF_EXTENT.north + SF_EXTENT.south) / 2;
+      const lon = located ? S.longitude : (SF_EXTENT.west + SF_EXTENT.east) / 2;
+      return {x: (lon - SF_EXTENT.west) / (SF_EXTENT.east - SF_EXTENT.west) * 1200,
+        y: (SF_EXTENT.north - lat) / (SF_EXTENT.north - SF_EXTENT.south) * 1800,
+        lat, lon, located};
+    }
+    // Separate placement from capacity: increasing density preserves existing cloud centers.
+    function colorField(id, colors, stops, y1, y2, variant) {
+      if (S.colorStyle === 'stripes' || S.colorStyle === 'hybrid') return grad(id, y1, y2, stops);
+      const point = projectVenue();
+      // Shared randomness across the city; coordinates move the same field continuously.
+      const seed = 48271 + S.seed;
+      const random = prng(seed + variant * 7919);
+      const density = Math.max(0, Math.min(1, tFromCap(S.cap) / 1000));
+      if (S.colorStyle === 'bitmap') {
+        // Cut the layered field into thin vertical strips with staggered registration.
+        // Continuous segments preserve the flowing image across paper gutters.
+        const cell = density < .34 ? 30 : density < .67 ? 24 : 20,
+          base = colors.length > 1 ? colors.slice(1) : [colors[0]],
+          palette = [...base, ...base.map(c => tint(c, .38)),
+            ...base.map(c => tint(c, .7)), '#ffffff'],
+          phase = S.seed * .31,
+          hash2 = (x, y) => {
+            const n = Math.sin(x * 127.1 + y * 311.7 + seed * .17) * 43758.5453;
+            return n - Math.floor(n);
+          },
+          noise = (x, y) => {
+            const ix = Math.floor(x), iy = Math.floor(y),
+              fx = x - ix, fy = y - iy,
+              u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy),
+              top = hash2(ix, iy) * (1 - u) + hash2(ix + 1, iy) * u,
+              bottom = hash2(ix, iy + 1) * (1 - u) + hash2(ix + 1, iy + 1) * u;
+            return top * (1 - v) + bottom * v;
+          },
+          fractal = (x, y) => noise(x, y) * .57 +
+            noise(x * 2, y * 2) * .28 + noise(x * 4, y * 4) * .15,
+          pockets = Array.from({length: 7}, () => {
+            const angle = random() * Math.PI * 2, distance = 120 + random() * 600;
+            return {x: Math.cos(angle) * distance, y: Math.sin(angle) * distance,
+              radius: 110 + random() * 250, strength: (random() - .35) * 1.8};
+          }),
+          colorAt = (x, y) => {
+            const dx = x - point.x, dy = y - point.y,
+              flowX = fractal(dx / 320 + phase, dy / 340) - .5,
+              flowY = fractal(dx / 370 + 17, dy / 300 - phase) - .5,
+              warp = 900 + density * 650,
+              wx = dx + flowX * warp, wy = dy + flowY * warp,
+              radius = Math.hypot(wx, wy * .85),
+              folds = fractal(wx / 105, wy / 125),
+              pooling = pockets.reduce((sum, p) => sum + p.strength *
+                Math.exp(-((wx - p.x) ** 2 + (wy - p.y) ** 2) / (p.radius ** 2)), 0),
+              field = radius / (185 - density * 45) + folds * 1.2 + pooling * 2,
+              band = Math.floor(field);
+            return palette[((band % palette.length) + palette.length) % palette.length];
+          },
+          slices = [];
+        for (let x = 0; x < 1200; x += cell) {
+          const column = Math.round(x / cell),
+            // Alternate registrations produce a cut-and-reassembled print rhythm.
+            shift = (column % 3 - 1) * (35 + density * 55) +
+              22 * Math.sin(column * .73 + phase),
+            width = cell * (.7 + .1 * Math.sin(column * 1.7 + phase)),
+            sample = y => colorAt(x + cell / 2, y + shift);
+          let start = 0, ink = sample(0);
+          for (let y = 4; y <= 1800; y += 4) {
+            const next = y < 1800 ? sample(y) : null;
+            if (next !== ink) {
+              const shape = `x="${x}" y="${start}" width="${width.toFixed(2)}" height="${y - start}"`;
+              slices.push(`<rect ${shape} fill="${ink}"/>`);
+              start = y;
+              ink = next;
+            }
+          }
+        }
+        return `<pattern id="${id}" patternUnits="userSpaceOnUse" width="1200" height="1800"><rect width="1200" height="1800" fill="#fffdf5"/>${slices.join('')}</pattern>`;
+      }
+      if (S.colorStyle === 'graphic') {
+        const background = colors[1] || '#ffffff',
+          ink = colors[0],
+          count = 20,
+          type = VENUE_TYPES[S.type]?.[2] || 'club',
+          grid = activeGrid(), frame = grid.frame,
+          slots = grid.slots(typeGrowth()),
+          // A square-root curve makes differences visible for younger venues too.
+          weight = 3 + 29 * Math.sqrt((Math.min(200, Math.max(1, S.years)) - 1) / 199);
+        // Closely nested contours compress toward a vanishing point, like a
+        // psychedelic poster tunnel. Capacity changes the cuts, not the tunnel.
+        const contours = Array.from({length: count}, (_, i) => {
+          const scale = Math.pow(.875, i),
+            w = (frame.w - 36) * scale, h = (frame.h - 36) * scale,
+            x = frame.x + (frame.w - w) / 2,
+            y = frame.y + (frame.h - h) / 2,
+            cx = x + w / 2, cy = y + h / 2;
+          switch (type) {
+            case 'club': {
+              const side = slots[1], start = side.y + side.h + 35,
+                outerBottom = frame.y + frame.h - 190,
+                available = outerBottom - start,
+                tunnelW = (frame.w - 50) * scale,
+                tunnelH = available * scale,
+                left = frame.x + (frame.w - tunnelW) / 2,
+                top = start + (available - tunnelH) / 2;
+              return available > 0 ? `<rect x="${left}" y="${top}" width="${tunnelW}" height="${tunnelH}" rx="${Math.min(26*scale, tunnelH/8)}"/>` : '';
+            }
+            case 'bar': {
+              const address = slots[3],
+                top = address.y + address.h + 30,
+                bottom = slots[0].y - 30,
+                lineY = top + (bottom - top) * (i + .5) / count;
+              return bottom > top ? `<path d="M ${frame.x} ${lineY} H ${frame.x+frame.w}"/>` : '';
+            }
+            case 'nightClub':
+              return `<path d="M ${cx} ${y} L ${x+w} ${cy} L ${cx} ${y+h} L ${x} ${cy} Z"/>`;
+            case 'concertHall':
+              return `<path d="M ${x} ${y+h} V ${y+w*.5} A ${w/2} ${w/2} 0 0 1 ${x+w} ${y+w*.5} V ${y+h}"/>`;
+            case 'arenaV4':
+            case 'arenaV3':
+            case 'arenaV2':
+            case 'arena': {
+              const radius = 490 * scale,
+                straight = (['arenaV2', 'arenaV3', 'arenaV4'].includes(type) ? 240 : 465) * scale,
+                center = ['arenaV2', 'arenaV3', 'arenaV4'].includes(type) ? 895 : 817.5,
+                upper = center - straight / 2, lower = center + straight / 2;
+              return `<path d="M ${600-radius} ${upper} A ${radius} ${radius} 0 0 1 ${600+radius} ${upper} V ${lower} A ${radius} ${radius} 0 0 1 ${600-radius} ${lower} Z"/>`;
+            }
+            case 'thirdSpace':
+            case 'thirdSpaceV2':
+            case 'thirdSpaceV3':
+            case 'thirdSpaceV4':
+              return `<path d="M ${x} ${y+h} V ${y+h*.25} L ${cx} ${y} L ${x+w} ${y+h*.25} V ${y+h}"/>`;
+            case 'outdoors': {
+              // Evenly spaced semicircular seating tiers share a stage center.
+              // Outer tiers extend past the sides and are cropped by the frame.
+              const stageX = frame.x + frame.w / 2,
+                stageY = 510,
+                radius = 150 + i * 38;
+              return `<path d="M ${stageX-radius} ${stageY} A ${radius} ${radius} 0 0 0 ${stageX+radius} ${stageY}"/>`;
+            }
+            case 'silly':
+              return `<path d="M ${x} ${y+h*.72} Q ${x+w*.22} ${y-h*.25} ${cx} ${y+h*.35} T ${x+w} ${y+h*.2} M ${x} ${y+h*.88} Q ${cx} ${y+h*.45} ${x+w} ${y+h*.88}"/>`;
+            default:
+              return `<rect x="${x}" y="${y}" width="${w}" height="${h}"/>`;
+          }
+        }).join('');
+        // Split at the frame center and shift each half by equal, opposite
+        // amounts. Horizontal bands alternate between intact and expanded,
+        // preserving quadrant symmetry. Mirror the bands around the motif's
+        // actual center, including the lower club tunnel and stadium center.
+        const halfCount = 2 + Math.round(24 * density),
+          centerY = type === 'outdoors' ? 510 : ['arenaV2', 'arenaV3', 'arenaV4'].includes(type) ? 895 : type === 'arena' ? 817.5 : type === 'club' ?
+            (slots[1].y + slots[1].h + 35 + frame.y + frame.h - 190) / 2 :
+            frame.y + frame.h / 2,
+          halfSpan = Math.max(centerY, 1800 - centerY),
+          heights = [halfSpan];
+        // Add cuts inside the widest remaining bands. Existing boundaries stay
+        // in place as capacity rises; broad blocks progressively fragment.
+        while (heights.length < halfCount) {
+          const widest = heights.indexOf(Math.max(...heights)),
+            height = heights[widest],
+            ratio = .28 + random() * .44;
+          heights.splice(widest, 1, height * ratio, height * (1 - ratio));
+        }
+        const upperBands = heights.map((height, i) => ({
+            height, dx: i % 2 ? 32 : 0
+          })),
+          bands = [...upperBands, ...upperBands.slice().reverse()],
+          clips = [], pieces = [],
+          centerX = frame.x + frame.w / 2;
+        clips.push(`<clipPath id="${id}-half-left"><rect x="0" y="0" width="${centerX}" height="1800"/></clipPath>`,
+          `<clipPath id="${id}-half-right"><rect x="${centerX}" y="0" width="${1200-centerX}" height="1800"/></clipPath>`);
+        let sliceY = centerY - halfSpan;
+        for (let i = 0; i < bands.length; i++) {
+          const {height, dx} = bands[i];
+          clips.push(`<clipPath id="${id}-slice-${i}"><rect x="0" y="${sliceY}" width="1200" height="${height+.25}"/></clipPath>`);
+          const shape = `<g transform="translate(${-dx} 0)"><g clip-path="url(#${id}-half-left)"><use href="#${id}-contours"/></g></g><g transform="translate(${dx} 0)"><g clip-path="url(#${id}-half-right)"><use href="#${id}-contours"/></g></g>`;
+          pieces.push(`<g clip-path="url(#${id}-slice-${i})">${shape}</g>`);
+          sliceY += height;
+        }
+        return `<defs><g id="${id}-contours" fill="none" stroke="currentColor" stroke-width="${weight}" stroke-linejoin="round" stroke-linecap="butt">${contours}</g>${clips.join('')}<g id="${id}-print-lines">${pieces.join('')}</g></defs>
+          <pattern id="${id}" patternUnits="userSpaceOnUse" width="1200" height="1800"><rect width="1200" height="1800" fill="${background}"/><use href="#${id}-print-lines" color="${ink}"/></pattern>`;
+      }
+
+      if (S.colorStyle === 'warped' || S.colorStyle === 'anchored') {
+        // A concentrated source feeds a distorted plume. Capacity changes the flow,
+        // secondary pigment pockets and their contrast, with only modest repetition.
+        const solidOverlay = S.colorStyle === 'anchored';
+        const energy = (.3 + .7 * Math.pow(density, 1.35)) * (solidOverlay ? .3 : 1);
+        const chaos = (650 + 650 * Math.pow(density, 1.2)) * (solidOverlay ? .7 : 1);
+        const radius = 720 + density * 360;
+        const palette = [...colors, tint(colors[0], .72)];
+        const stops = [[colors[0], 0], [colors[0], .09]];
+        const count = 4 + Math.round(density * 3);
+        const weights = Array.from({length: count}, () => .4 + random() * 1.5);
+        const total = weights.reduce((a,b) => a+b, 0);
+        let offset = .09;
+        weights.forEach((weight, i) => {
+          offset += weight / total * .91;
+          stops.push([palette[(i+1) % palette.length], Math.min(1, offset)]);
+        });
+        const radial = (name, x, y, r, content) =>
+          `<radialGradient id="${name}" gradientUnits="userSpaceOnUse" cx="${x}" cy="${y}" r="${r}">${content}</radialGradient>`;
+        const inkStops = solidOverlay ? stops.flatMap(([color, end], i) => {
+          if (!i) return [[color, end]];
+          const [previous, start] = stops[i - 1];
+          return [[previous, start + (end - start) * .65], [color, end]];
+        }) : stops;
+        let defs = radial(id+'-ink', point.x, point.y, radius,
+          inkStops.map(([c,o])=>`<stop offset="${o}" stop-color="${c}"/>`).join(''));
+        defs += radial(id+'-fade', point.x, point.y, radius*1.25,
+          `<stop stop-color="white"/><stop offset="${solidOverlay ? .65 : .3}" stop-color="white"/><stop offset="1" stop-color="white" stop-opacity="0"/>`);
+        defs += radial(id+'-core', point.x, point.y, 160 + density*90,
+          `<stop stop-color="${colors[0]}" stop-opacity=".9"/><stop offset="1" stop-color="${colors[0]}" stop-opacity="0"/>`);
+        let pockets = '';
+        // Fixed pocket directions keep capacity changes deterministic and gradual.
+        for (let i = 0; i < 7; i++) {
+          const angle = random()*Math.PI*2, distance = 120+random()*600;
+          const x = point.x+Math.cos(angle)*distance, y = point.y+Math.sin(angle)*distance;
+          const r = 100+random()*260;
+          const color = colors[(i+1)%colors.length];
+          defs += radial(id+'-pocket-'+i, x, y, r,
+            `<stop stop-color="${color}"/><stop offset="1" stop-color="${color}" stop-opacity="0"/>`);
+          pockets += `<rect width="1200" height="1800" fill="url(#${id}-pocket-${i})" opacity="${energy*(.25+random()*.65)}"/>`;
+        }
+        const flowX = .0013+point.x/1200*.0005+density*.0006;
+        const flowY = .0021+point.y/1800*.0005+density*.001;
+        return defs +
+          `<mask id="${id}-plume" maskUnits="userSpaceOnUse" x="-600" y="-600" width="2400" height="3000"><rect x="-600" y="-600" width="2400" height="3000" fill="url(#${id}-fade)"/></mask>
+          <filter id="${id}-warp" filterUnits="userSpaceOnUse" x="-600" y="-600" width="2400" height="3000" color-interpolation-filters="sRGB">
+            <feTurbulence type="fractalNoise" baseFrequency="${flowX} ${flowY}" numOctaves="3" seed="${Math.abs(seed % 1000)}" result="flow"/>
+            <feDisplacementMap in="SourceGraphic" in2="flow" scale="${chaos}" xChannelSelector="R" yChannelSelector="G" result="folded"/>
+            <feTurbulence type="fractalNoise" baseFrequency=".009 .015" numOctaves="3" seed="${Math.abs((seed+31)%1000)}" result="roughness"/>
+            <!-- Stepped displacement breaks smooth contours into rough print-like edges. -->
+            <feComponentTransfer in="roughness" result="torn">
+              <feFuncR type="discrete" tableValues=".1 .25 .4 .5 .6 .75 .9"/>
+              <feFuncG type="discrete" tableValues=".1 .25 .4 .5 .6 .75 .9"/>
+            </feComponentTransfer>
+            <feDisplacementMap in="folded" in2="torn" scale="${(85+density*220) * (solidOverlay ? .25 : 1)}" xChannelSelector="G" yChannelSelector="R"/>
+          </filter>
+          <pattern id="${id}" patternUnits="userSpaceOnUse" width="1200" height="1800"><rect width="1200" height="1800" fill="${tint(colors[0], .92)}"/><g filter="url(#${id}-warp)"><g mask="url(#${id}-plume)"><rect x="-600" y="-600" width="2400" height="3000" fill="url(#${id}-ink)"/>${pockets}</g></g><rect width="1200" height="1800" fill="url(#${id}-core)"/></pattern>`;
+      }
+      const count = 4 + Math.round(density * 18);
+      let defs = '', clouds = '';
+      for (let i = 0; i < count; i++) {
+        const offsetX = (random() - .5) * 1500, offsetY = (random() - .5) * 2100;
+        const x = point.x + (i === 0 ? 0 : offsetX), y = point.y + (i === 0 ? 0 : offsetY);
+        const rx = 360 + random() * 480, ry = 400 + random() * 650;
+        const color = colors[i % colors.length];
+        defs += `<radialGradient id="${id}-cloud-${i}"><stop stop-color="${color}" stop-opacity="${.55 + density * .4}"/><stop offset=".45" stop-color="${color}" stop-opacity=".5"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></radialGradient>`;
+        clouds += `<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}" fill="url(#${id}-cloud-${i})"/>`;
+      }
+      return defs + `<pattern id="${id}" patternUnits="userSpaceOnUse" width="1200" height="1800"><rect width="1200" height="1800" fill="${tint(colors[0], .85)}"/>${clouds}</pattern>`;
+    }
+    const usesPriceRounding = () => ['offsetVenueTraits', 'offsetPriceArtistFill'].includes(S.colorStyle);
+    const usesOwnershipRounding = () => S.colorStyle === 'offsetOwnershipRounding';
+    const ownershipCornerRadii = {independent: 40, municipal: 15, corporate: 0};
+    const typeCornerRadius = () => usesOwnershipRounding() ? (ownershipCornerRadii[S.ownership] ?? 0) : usesPriceRounding() ?
+      Math.round(40 * (1 - Math.min(250, Math.max(0, S.ticketPrice || 0)) / 250)) :
+      S.cornerRadius ?? 8;
+    function venueNameSlots(grid) {
+      const count = grid.nameSlots || 3;
+      const slots = splitName(S.name, {
+        ...CFG,
+        packBelow: CFG.packLevels[S.pack] ?? 0,
+        splitWords: S.pack === 3,
+        nameSlots: S.pack === 3 && S.splitContainers ? Math.min(count, S.splitContainers) : count
+      });
+      while (slots.length < count) slots.push('');
+      if (S.swap) [slots[0], slots[1]] = [slots[1], slots[0]];
+      return slots;
+    }
+
+    const POSTCARD_WIDTH = 1200;
+    const POSTCARD_HEIGHT = 1830;
+
+    // Compose the postcard from gradients, grain, clipping masks, outlined lettering, and footer.
+    function build(preview = false, rasterSize = null, applyPaperFinish = true) {
+      const screenTexture = preview && postcardTexture ?
+        encodeURI(DEFAULT_TEXTURE_PATH) : postcardTexture;
+      const paperTexture = preview && thinCheapPaperTexture ?
+        encodeURI(PAPER_TEXTURE_PATH) : thinCheapPaperTexture;
+      const highlightTexture = preview && whiteTexture ?
+        encodeURI(WHITE_TEXTURE_PATH) : whiteTexture;
+      const showBottomLabels = S.bottomLabels;
+      const usesArtistFill = usesOwnershipRounding() || S.colorStyle === 'offsetPriceArtistFill';
+      const statusBorder = S.venueStatus === 'For Sale / At Risk' ? 12 : S.venueStatus === 'Saved' ? 6 : 0;
+      const corporateBorderWidth = 32;
+      const usesOwnershipBorders = S.colorStyle === 'offsetPriceArtistFill';
+      const ownershipBorder = usesOwnershipBorders && S.ownership === 'corporate' ? corporateBorderWidth : 0;
+      const municipalOutline = usesOwnershipBorders && S.ownership === 'municipal';
+      const municipalInset = corporateBorderWidth / 2;
+      const municipalStroke = 4;
+      const ownershipInset = municipalOutline ? municipalInset + municipalStroke / 2 : ownershipBorder;
+      const statusBorderInset = ownershipInset + statusBorder / 2;
+      const automaticCorners = usesPriceRounding() || usesOwnershipRounding();
+      const repeatingTypeFill = usesArtistFill && ['local', 'mixed'].includes(S.artistType);
+      const reversedTypeOutline = usesArtistFill && S.artistType === 'local';
+      // Outline the frame and any touching display type as one silhouette, so
+      // their shared edge disappears instead of producing a doubled seam.
+      const joinTypeToFrame = S.colorStyle === 'offsetGradient' || usesArtistFill;
+      const directTypeStroke = joinTypeToFrame || usesArtistFill;
+      const separateTypeColor = S.colorStyle === 'offsetGradientSeparate';
+      const hasGradientBackground = automaticCorners || separateTypeColor ||
+        ['offsetGradient', 'offsetGradientLightness', 'offsetGradientCorners', 'offsetFull'].includes(S.colorStyle);
+      const hasOffset = hasGradientBackground || S.colorStyle === 'offset';
+      // Export real geometry even when the preview uses filter outlines.
+      const adjustableCorners = automaticCorners || S.colorStyle === 'offsetGradientCorners' ||
+        (S.cornerRadius != null && hasOffset);
+      const useVectorOutlines = S.vectorOutlines || !preview || adjustableCorners;
+      typeClipId = 0;
+      const G = activeGrid(),
+        originalFrame = G.frame,
+        bottomLift = showBottomLabels ? 60 : 0,
+        f = {...originalFrame, h: originalFrame.h - bottomLift},
+        frameJoinReach = 6,
+        frameJoinBand = 2 * frameJoinReach,
+        k = CFG.ink,
+        sw = CFG.stroke;
+      const equalFrameSpacing = usesArtistFill;
+      const artworkScaleY = CFG.artworkScale * (equalFrameSpacing ? .98 : 1);
+      const artworkScaleX = equalFrameSpacing ? (1200 - (1800 - originalFrame.h * artworkScaleY)) / f.w : artworkScaleY;
+      const artworkCenterY = equalFrameSpacing ? originalFrame.y + originalFrame.h / 2 : 900;
+      const artworkHeight = 1800 + (POSTCARD_HEIGHT - 1800) / artworkScaleY;
+      const artworkTransform = `translate(600 900) scale(${artworkScaleX} ${artworkScaleY}) translate(-600 ${-artworkCenterY})`;
+      const outlineWidth = 3;
+      const outlinePitch = 12;
+      const firstOffsetEdge = outlinePitch + (usesArtistFill ? outlineWidth : 0);
+      const labelLeft = 600 + (f.x - 600) * artworkScaleX;
+      const labelRight = 600 + (f.x + f.w - 600) * artworkScaleX;
+      const frameBottom = f.y + f.h;
+      const ad = addressSlots(S.addr).map(slot => slot.toUpperCase());
+      const nameSlots = G.nameSlots || 3;
+      const nm = venueNameSlots(G);
+      const words = [...nm, ad[0] || '', ad[1] || '', ad[2] || ''];
+      const splitTitleH = DF && G === GRIDS.concertHall && nm[0] === 'TH' && nm[1] === 'E';
+      const splitMasonicO = DF && G === GRIDS.concertHall && nm[2] === 'MASO' && nm[3] === 'NIC';
+      const slots = G.slots(typeGrowth());
+      // Join the lowest complete pair. Two-word names occupy the upper row only.
+      const concertSeamSlot = G === GRIDS.concertHall ?
+        (nm[2] && nm[3] ? slots[3] : nm[0] && nm[1] && !nm[2] && !nm[3] ? slots[1] : null) : null;
+      const SL = showBottomLabels ? slots.map((slot, i) => {
+        if (slot.stadiumCap === 'bottom') {
+          return {...slot, y: slot.y - bottomLift, centerY: slot.centerY - bottomLift, frameBottom};
+        }
+        if ((G === GRIDS.outdoors && i > 0) ||
+            (G.footerY && slot.frameBottom != null) ||
+            (G === GRIDS.thirdSpace && i < 3)) {
+          return {...slot, y: slot.y - bottomLift,
+            ...(slot.edgeY != null ? {edgeY: slot.edgeY - bottomLift} : {}),
+            ...(slot.frameBottom != null ? {frameBottom} : {})};
+        }
+        return slot;
+      }) : slots,
+        order = G.wordOrder || [0, 1, 2, 3, 4, 5],
+        items = SL.flatMap((slot, i) => {
+          const indices = Array.isArray(order[i]) ? order[i] : [order[i]],
+            text = slot.fullName ? S.name.trim().toUpperCase() : slot.fullAddress ? ad.join(' ') :
+              indices.map(index => words[index]).filter(Boolean).join(' ');
+          const splitLetter = splitTitleH && i < 2 ? 'H' : splitMasonicO && (i === 2 || i === 3) ? 'O' : '';
+          const leftHalf = i % 2 === 0;
+          const renderers = splitLetter ?
+            setWaveText({...slot, splitGlyph: leftHalf ? 'left' : 'right',
+              splitHalfWidth: splitLetter === 'O' ? slot.w * .16 : undefined}, leftHalf ? text : splitLetter + text) :
+            slot.wave || slot.envelope ? setWaveText(slot, text) : slot.radial ? setRadialText(slot, text) :
+            setText({naturalLength: G.naturalLength, ...slot,
+              ...(slot.sharedAddress ? {addressTexts: [ad[0] || '', ad.slice(1).join(' ')]} : {})}, text);
+          return renderers.map(render => Object.assign(render, {
+            addressInk: !slot.fullName && indices.every(index => index >= nameSlots)
+          }));
+        });
+      const ticketLightness = S.colorStyle === 'offsetGradientLightness' ?
+        .5 * Math.min(1, Math.max(0, S.ticketPrice || 0) / 200) : 0;
+      const genrePalette = venueGenrePalette();
+      const statusBorderGenre = /^(?:the stud|oasis)$/i.test(S.name.trim()) ? 'pop' :
+        /^(?:bottom of the hill|kilowatt)$/i.test(S.name.trim()) ? 'punk' : 'rock';
+      const statusBorderColor = genrePalette.length === 1 ? tint(genrePalette[0], .35) :
+        genrePalette[S.genres.findIndex(index => GENRES[index][0] === statusBorderGenre)] || genrePalette[0];
+      const cols = genrePalette.map(color => tint(color, ticketLightness)),
+        n = cols.length,
+        sd = (hash(S.hood) + S.seed) % 1000; // seed = neighborhood hash + manual offset
+      const solidTypeColor = hasGradientBackground && !separateTypeColor ? tint(cols[0], .12) : cols[0];
+      const singleColorFade = separateTypeColor && n === 1;
+      const mixedArtist = hasOffset && !separateTypeColor && !usesArtistFill && S.artistType === 'mixed';
+      const touringArtist = hasOffset && !separateTypeColor && !usesArtistFill && S.artistType === 'touring';
+      const ownershipTouring = usesOwnershipRounding() && S.artistType === 'touring';
+      const addressFill = mixedArtist ? 'url(#mixed-address-gradient)' : null;
+      const solidTouringOutline = usesArtistFill && S.artistType === 'touring';
+      const ownershipMixedFill = usesOwnershipRounding() && S.artistType === 'mixed';
+      const castroGradient = ownershipMixedFill && /^THE CASTRO THEAT(RE|ER)$/i.test(S.name.trim()) &&
+        n === 2 && S.genres[0] === 0 && S.genres[1] === 1;
+      const gradientOutline = repeatingTypeFill || singleColorFade || mixedArtist || touringArtist;
+      const outlineGradient = reversedTypeOutline ? 'local-type-outline' :
+        ownershipMixedFill && !castroGradient ? 'ownership-mixed-outline' :
+        repeatingTypeFill ? 'repeating-type-gradient' : singleColorFade ? 'single-color-outline' :
+        mixedArtist ? 'mixed-address-gradient' : 'artist-type-gradient';
+      const fixedWidthOutlines = hasOffset && useVectorOutlines && !!DF &&
+        (usesArtistFill || ['arenaV3', 'arenaV4'].includes(VENUE_TYPES[S.type]?.[2]));
+      const artistTypeFill = repeatingTypeFill ? 'url(#repeating-type-gradient)' : touringArtist ? 'url(#artist-type-gradient)' : mixedArtist || ownershipTouring ? cols[0] : solidTypeColor;
+      const letterFill = ownershipMixedFill ? 'url(#ownership-mixed-fill)' :
+        usesOwnershipRounding() && !repeatingTypeFill ? cols[0] : artistTypeFill;
+      const outlineColor = solidTouringOutline ? (n === 1 ? '#ffffff' : n === 2 ? cols[0] : cols[1]) :
+        mixedArtist ? cols[1] || '#ffffff' :
+        hasGradientBackground || (hasOffset && S.artistType === 'local') ? solidTypeColor : cols[2] || cols[0];
+      const offsetCount = offsetCountFromCap(S.cap),
+        offsetLayers = hasOffset ? Array.from({length: offsetCount}, (_, i) => offsetCount - i) : [],
+        edge = CFG.keyline,
+        offsetGlyphs = hasOffset ? items.map(render => render(`fill="white" stroke="none"${useVectorOutlines ? ' data-offset-outline="true"' : ''}`)).join('') : '',
+        offsetSource = hasOffset ? `<path d="M ${edge} ${edge} H ${1200-edge} V ${artworkHeight-edge} H ${edge} Z M ${f.x} ${f.y} V ${f.y+f.h} H ${f.x+f.w} V ${f.y} Z"/>` +
+          offsetGlyphs : '',
+        offsetSpecs = offsetLayers.flatMap(i => {
+          const outerEdge = firstOffsetEdge + (i - 1) * outlinePitch;
+          return [
+            [outerEdge - (fixedWidthOutlines ? outlineWidth / 2 : 0), outlineColor, `offset-${i}-ink`],
+            [outerEdge - outlineWidth, S.artistType === 'mixed' ? '#fffdf5' : cols[1] || '#fffdf5', `offset-${i}-gap`]
+          ];
+        }).concat(directTypeStroke ? [[fixedWidthOutlines ? 0 : outlineWidth, outlineColor, 'offset-direct-ink']] : []);
+      // Keep the live-text preview while the bundled vector font is loading.
+      // Once ready, paint offsets directly as paths for SVG importers such as Figma.
+      const radius = typeCornerRadius();
+      const cornerMode = adjustableCorners ? (radius > 0 ? 'round' : 'sharp') : 'auto';
+      const vectorPaths = hasOffset && useVectorOutlines && DF ? vectorOffsetPaths(
+        offsetSource, [...offsetSpecs.map(([r]) => r), 0], cornerMode, radius,
+        automaticCorners ? [[edge, edge, 1200 - edge, artworkHeight - edge], [f.x, f.y, f.x + f.w, f.y + f.h]] : null,
+        joinTypeToFrame ? [f.x, f.y, f.w, f.h, frameJoinReach] : null,
+        concertSeamSlot ? [concertSeamSlot.x, concertSeamSlot.y + concertSeamSlot.h] : null,
+        fixedWidthOutlines ? (2 * outlineWidth) ** 2 : 0
+      ) : null,
+        offsetDefs = vectorPaths ? '' : offsetSpecs.map(([radius, color, id]) =>
+          `<filter id="${id}" filterUnits="userSpaceOnUse" x="0" y="0" width="1200" height="${artworkHeight}"><feMorphology in="SourceAlpha" operator="dilate" radius="${radius}" result="expanded"/><feFlood flood-color="${color}"/><feComposite in2="expanded" operator="in"/></filter>`).join(''),
+        offsetUse = (id, color) => vectorPaths ? fixedWidthOutlines ?
+          `<path d="${vectorPaths[offsetSpecs.findIndex(spec => spec[2] === id)]}" fill-rule="nonzero" fill="none" stroke="${color}" stroke-width="${usesArtistFill && id === 'offset-direct-ink' ? 2 * outlineWidth : outlineWidth}" stroke-linejoin="${automaticCorners || cornerMode === 'sharp' ? 'miter' : 'round'}"/>` :
+          `<path d="${vectorPaths[offsetSpecs.findIndex(spec => spec[2] === id)]}" fill-rule="nonzero" fill="${color}"/>` :
+          `<use href="#offset-shape" filter="url(#${id})"/>`,
+        offsetInk = id => gradientOutline ?
+          vectorPaths ? offsetUse(id, `url(#${outlineGradient})`) :
+          `<rect width="1200" height="${artworkHeight}" fill="url(#${outlineGradient})" mask="url(#${id}-mask)"/>` :
+          offsetUse(id, outlineColor),
+        directArtworkEdge = directTypeStroke ? offsetInk('offset-direct-ink') : '',
+        offsetArtwork = offsetLayers.map(i => offsetInk(`offset-${i}-ink`) +
+          (fixedWidthOutlines ? '' : hasGradientBackground ?
+            vectorPaths ? offsetUse(`offset-${i}-gap`, 'url(#offset-background)') :
+            `<rect width="1200" height="${artworkHeight}" fill="url(#offset-background)" mask="url(#offset-gap-${i})"/>` :
+            offsetUse(`offset-${i}-gap`, S.artistType === 'mixed' ? '#fffdf5' : cols[1] || '#fffdf5'))).join('');
+      let fallbackOffsetSource = offsetSource;
+      if (hasOffset && !vectorPaths && adjustableCorners && radius > 0) {
+        const {x, y, w, h} = f;
+        const r = Math.min(radius, w / 2, h / 2);
+        const hole = `M ${x+r} ${y} H ${x+w-r} Q ${x+w} ${y} ${x+w} ${y+r} V ${y+h-r} Q ${x+w} ${y+h} ${x+w-r} ${y+h} H ${x+r} Q ${x} ${y+h} ${x} ${y+h-r} V ${y+r} Q ${x} ${y} ${x+r} ${y} Z`;
+        const frame = `<path fill-rule="evenodd" d="M ${edge} ${edge} H ${1200-edge} V ${artworkHeight-edge} H ${edge} Z ${hole}"/>`;
+        fallbackOffsetSource = frame + offsetGlyphs;
+      }
+      // Stack genre bands upward from the bottom. Price changes their height,
+      // never their count; the last color fills the remaining space above.
+      const gradientPalette = singleColorFade ? [cols[0], '#ffffff'] : separateTypeColor ?
+        (n >= 3 ? cols.slice(1) : ['#ffffff', cols[1]]) :
+        (ownershipTouring && n === 2 ? ['#ffffff', cols[1]] :
+          n > 1 ? cols :
+            usesOwnershipRounding() && S.artistType === 'local' ? ['#ffffff', cols[0]] : [cols[0], '#ffffff']),
+        gridType = VENUE_TYPES[S.type]?.[2],
+        arenaBackground = ['arena', 'arenaV2', 'arenaV3', 'arenaV4'].includes(gridType),
+        swapBackgroundColors = usesOwnershipRounding() && n > 1 &&
+          (arenaBackground || gridType === 'outdoors'),
+        defaultBackgroundPalette = ownershipTouring && n === 2 ? ['#ffffff', cols[1]] :
+          ownershipTouring && !arenaBackground && n > 1 ?
+          [cols[1], cols[0], ...cols.slice(2)] :
+          swapBackgroundColors ?
+          [gradientPalette[1], gradientPalette[0], ...gradientPalette.slice(2)] : gradientPalette;
+      let backgroundPalette = defaultBackgroundPalette;
+      const swapWithRock = isBillGrahamCivicAuditorium() ? 'pop' :
+        /^outside lands(?: festival)?$/i.test(S.name.trim()) ? 'electronic' : null;
+      if (usesOwnershipRounding() && swapWithRock) {
+        const [rockColor, otherColor] = ['rock', swapWithRock].map(genre =>
+          cols[S.genres.findIndex(index => GENRES[index][0] === genre)]);
+        if (backgroundPalette.includes(rockColor) && backgroundPalette.includes(otherColor)) {
+          backgroundPalette = backgroundPalette.map(color =>
+            color === rockColor ? otherColor : color === otherColor ? rockColor : color);
+        }
+      }
+      const ticketScale = Math.min(1, Math.max(0, S.ticketPrice || 0) /
+          (usesOwnershipRounding() ? 250 : 200)),
+        bandHeight = S.colorStyle === 'offsetGradientLightness' ? .27 :
+          .12 + (usesOwnershipRounding() ? .48 : .30) * ticketScale,
+        blendWidth = bandHeight * .45,
+        secondBoundary = Math.min(2 * bandHeight, .90),
+        priceStops = [[backgroundPalette[0], 0]];
+      for (let i = 1; i < backgroundPalette.length; i++) {
+        const fitThreeColors = usesOwnershipRounding() && backgroundPalette.length === 3;
+        const boundary = fitThreeColors && i === 2 ? secondBoundary : bandHeight * i;
+        const fittedHalfWidth = fitThreeColors ?
+          Math.min(blendWidth, (secondBoundary - bandHeight) / 2, 1 - boundary) : blendWidth;
+        const halfWidth = fittedHalfWidth * (usesOwnershipRounding() ? .9 : 1);
+        priceStops.push([backgroundPalette[i - 1], boundary - halfWidth],
+          [backgroundPalette[i], boundary + halfWidth]);
+      }
+      priceStops.push([backgroundPalette[backgroundPalette.length - 1], 1]);
+      const extendedTealText = reversedTypeOutline && n === 2 &&
+        /^(?:noise|the lab|audium)$/i.test(S.name.trim()) &&
+        GENRES[S.genres[0]]?.[0] === 'experimental' && GENRES[S.genres[1]]?.[0] === 'electronic';
+      const lowerMadroneBlue = reversedTypeOutline && n === 3 && /^madrone(?: art bar)?$/i.test(S.name.trim()) &&
+        GENRES[S.genres[0]]?.[0] === 'r&b/soul' && GENRES[S.genres[1]]?.[0] === 'electronic' &&
+        GENRES[S.genres[2]]?.[0] === 'jazz';
+      const extendStarfactoryPurple = reversedTypeOutline && n === 3 &&
+        /^music city starfactory$/i.test(S.name.trim()) &&
+        GENRES[S.genres[1]]?.[0] === 'pop' && GENRES[S.genres[2]]?.[0] === 'punk';
+      const localOutlineStops = reversedTypeOutline ? priceStops.map(([color, position]) => {
+        const nextColor = (backgroundPalette.indexOf(color) + 1) % backgroundPalette.length;
+        const outlineColor = extendStarfactoryPurple && backgroundPalette[nextColor] === cols[1] ?
+          cols[2] : backgroundPalette[nextColor];
+        let outlinePosition = position;
+        if (position > 0 && position < 1) {
+          if (extendedTealText) outlinePosition = position * .72;
+          if (lowerMadroneBlue) outlinePosition = Math.max(0, position - .035);
+        }
+        return [outlineColor, outlinePosition];
+      }) : [];
+      const raisedGrayAreaGreen = reversedTypeOutline && n === 2 && /^gray area$/i.test(S.name.trim()) &&
+        GENRES[S.genres[0]]?.[0] === 'electronic' && GENRES[S.genres[1]]?.[0] === 'experimental';
+      const repeatingStops = colors => {
+        if (extendedTealText || raisedGrayAreaGreen) {
+          const [primary, secondary] = colors;
+          return [[secondary, 0], [primary, .08], [primary, .23], [secondary, .45],
+            [primary, .61], [primary, .79], [secondary, 1]];
+        }
+        const sequence = usesOwnershipRounding() ? [colors[1], ...colors, colors[colors.length - 1], ...colors] :
+          [...colors, ...colors.slice(0, -1).reverse()];
+        return sequence.map((color, i) => [color, i / (sequence.length - 1)]);
+      };
+      const mixedTypeStops = castroGradient ?
+        [[cols[0], 0], [cols[0], .72], [cols[1], .88], [cols[1], 1]] :
+        gradientPalette.map((color, i) => [color, i / (gradientPalette.length - 1)]);
+      const typeStops = S.artistType === 'local' ? repeatingStops(gradientPalette) : mixedTypeStops;
+      const touringTypeStops = gradientPalette.map((color, i) => [color, i / (gradientPalette.length - 1)]);
+      const labelInset = ownershipInset + statusBorder;
+      const labelBackgrounds = !showBottomLabels || !S.contrastBottomLabels ? [] :
+        S.sampledBottomLabelBackground ? [S.sampledBottomLabelBackground] :
+          [8, 24, 36].map(offset => {
+            const y = (bottomLabelBaseline(labelInset) - offset - 900) / artworkScaleY + artworkCenterY;
+            if (y >= frameBottom && hasOffset) {
+              if (repeatingTypeFill) return labelGradientColor(typeStops, (y - CFG.keyline) / (1800 - 2 * CFG.keyline));
+              if (touringArtist) return labelGradientColor(touringTypeStops, (y - CFG.keyline) / (1800 - 2 * CFG.keyline));
+              return labelRgb(letterFill);
+            }
+            return labelGradientColor(priceStops, (1800 - CFG.keyline - y) / (1800 - 2 * CFG.keyline));
+          });
+      // Public Works' vertical title needs a longer solid-green outline.
+      const publicWorksOutline = ownershipMixedFill && n === 2 && isPublicWorks();
+      const sternGroveOutline = ownershipMixedFill && /^stern grove(?: festival)?$/i.test(S.name.trim()) &&
+        GENRES[S.genres[0]]?.[0] === 'classical';
+      const mixedOutlinePalette = sternGroveOutline ?
+        [tint(gradientPalette[0], .17), ...gradientPalette.slice(1)] : gradientPalette;
+      const mixedOutlineStops = [[mixedOutlinePalette[0], 0]];
+      for (let i = 1; i < mixedOutlinePalette.length; i++) {
+        const intervals = mixedOutlinePalette.length - 1;
+        mixedOutlineStops.push([mixedOutlinePalette[i - 1], publicWorksOutline ? .75 : (i - .925) / intervals],
+          [mixedOutlinePalette[i], (i - .075) / intervals]);
+      }
+      mixedOutlineStops.push([mixedOutlinePalette[mixedOutlinePalette.length - 1], 1]);
+      // FIELD: genre colors repeated per capacity band; the spread slider randomizes band sizes
+
+
+      const bands = 1 + Math.round(4 * tFromCap(S.cap) / 1000),
+        rep = (a, k) => Array.from({
+          length: k
+        }, () => a).flat(),
+        sp = S.spread; // capacity -> 1-5 bands
+      const sa = rep([...cols, tint(cols[n - 1])], bands);
+      const A = [
+        [sa[0], 0], ...spread(sa, .12, .95, prng(sp * 131 + 1), sp ? 1 : 0), [tint(cols[0]), 1]
+      ];
+      // CUTOUT: white + genre colors per band (start rotated by the neighborhood seed)
+      const base = ['#ffffff', ...cols],
+        r = sd % base.length,
+        rb = [...base.slice(r), ...base.slice(0, r)],
+        L = [...rep(rb, bands), rb[0]];
+      const B = [...spread(L, 0, .8, prng(sp * 131 + 7919), sp ? 1 : 0), [cols[n - 1], .92],
+        [tint(cols[n - 1]), 1]
+      ];
+      // Fill the same cleaned silhouette used to build the offsets. Raw glyphs
+      // and their slice edges can otherwise protrude through the inner outline.
+      const vectorArtwork = vectorPaths ? vectorPaths[vectorPaths.length - 1] : null;
+      const addressSource = addressFill ? items.filter(render => render.addressInk)
+        .map(render => render(`fill="white" stroke="none"${vectorPaths ? ' data-offset-outline="true"' : ''}`)).join('') : '',
+        addressArtwork = vectorPaths && addressSource ?
+          `<path d="${vectorOffsetPaths(addressSource, [0], cornerMode, radius)[0]}" fill="white" fill-rule="nonzero"/>` : addressSource;
+      const kl = CFG.keyline,
+        // The colored frame and lettering are a single silhouette. Its inner
+        // contour disappears wherever a letter touches the frame.
+        borderShape = `<path fill-rule="evenodd" d="M ${kl} ${kl} H ${1200-kl} V ${1800-kl} H ${kl} Z M ${f.x} ${f.y} H ${f.x+f.w} V ${f.y+f.h} H ${f.x} Z"/>`;
+      return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${POSTCARD_WIDTH} ${POSTCARD_HEIGHT}" width="${rasterSize?.width ?? '4in'}" height="${rasterSize?.height ?? '6.1in'}" style="isolation:isolate"><defs data-preview-layer="artwork-defs">
+    ${hasOffset || S.colorStyle === 'screenprint' ? '' : ['graphic', 'anchored', 'bitmap'].includes(S.colorStyle) ? colorField('B',cols,B,f.y,f.y+f.h,0) : S.colorStyle === 'hybrid' ? colorField('B',cols.length > 1 ? cols.slice(1) : cols,B,f.y,f.y+f.h,0) : colorField('A',cols,A,kl,1800-kl,0) + colorField('B',[...cols].reverse(),B,f.y,f.y+f.h,1)}
+    <filter id="gr" x="-5%" y="-5%" width="110%" height="110%" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency=".85" numOctaves="2" seed="1" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="${S.grain}" xChannelSelector="R" yChannelSelector="G"/></filter>
+    <clipPath id="fr"><rect x="${f.x}" y="${f.y}" width="${f.w}" height="${f.h}"/></clipPath>
+    ${joinTypeToFrame && !vectorPaths ? `<clipPath id="frame-join-band"><path clip-rule="evenodd" d="M ${f.x} ${f.y} h ${f.w} v ${f.h} h ${-f.w} Z M ${f.x+frameJoinBand} ${f.y+frameJoinBand} h ${f.w-2*frameJoinBand} v ${f.h-2*frameJoinBand} h ${2*frameJoinBand-f.w} Z"/></clipPath>
+    <filter id="frame-join" filterUnits="userSpaceOnUse" x="0" y="0" width="1200" height="${artworkHeight}">
+      <feMorphology in="SourceAlpha" operator="dilate" radius="${frameJoinReach}" result="expanded"/>
+      <feMorphology in="expanded" operator="erode" radius="${frameJoinReach}"/>
+    </filter>
+    <g id="frame-join-source" fill="white" stroke="none">${fallbackOffsetSource}</g>
+    <g id="frame-joined"><use href="#frame-join-source"/><g clip-path="url(#frame-join-band)"><use href="#frame-join-source" filter="url(#frame-join)"/></g></g>` : ''}
+    <!-- Close subpixel slice gaps before outlining and filling the shared silhouette. -->
+    <filter id="solidify" filterUnits="userSpaceOnUse" x="0" y="0" width="1200" height="${artworkHeight}" color-interpolation-filters="sRGB">
+      <feMorphology in="SourceAlpha" operator="dilate" radius=".35" result="joined"/>
+      <feMorphology in="joined" operator="erode" radius=".35"/>
+    </filter>
+    <!-- Outline the union of the entire colored frame and display lettering. -->
+    <filter id="type-outline" filterUnits="userSpaceOnUse" x="0" y="0" width="1200" height="${artworkHeight}" color-interpolation-filters="sRGB">
+      <feMorphology in="SourceAlpha" operator="dilate" radius="${sw}" result="union-edge"/>
+      <feFlood flood-color="${k}" result="outline-ink"/>
+      <feComposite in="outline-ink" in2="union-edge" operator="in"/>
+    </filter>
+    ${offsetDefs}
+    ${!vectorPaths && gradientOutline ?
+      offsetLayers.map(i => `offset-${i}-ink`).concat(directTypeStroke ? ['offset-direct-ink'] : [])
+        .map(id => `<mask id="${id}-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="1200" height="${artworkHeight}" style="mask-type:alpha">${offsetUse(id, 'white')}</mask>`).join('') : ''}
+    ${singleColorFade ? grad('single-color-outline', 1800 - kl, kl,
+      priceStops.map(([color, position]) => [color === '#ffffff' ? cols[0] : '#ffffff', position])) : ''}
+    ${repeatingTypeFill ? grad('repeating-type-gradient', kl, 1800 - kl, typeStops) : ''}
+    ${reversedTypeOutline ? grad('local-type-outline', 1800 - kl, kl, localOutlineStops) : ''}
+    ${touringArtist ? grad('artist-type-gradient', kl, 1800 - kl, touringTypeStops) : ''}
+    ${ownershipMixedFill ? grad('ownership-mixed-fill', 1800 - kl, kl,
+      mixedTypeStops) : ''}
+    ${ownershipMixedFill && !castroGradient ? grad('ownership-mixed-outline', kl, 1800 - kl, mixedOutlineStops) : ''}
+    ${hasGradientBackground ? grad('offset-background', 1800 - kl, kl,
+      priceStops) +
+      (vectorPaths ? '' : offsetLayers.map(i => `<mask id="offset-gap-${i}" maskUnits="userSpaceOnUse" x="0" y="0" width="1200" height="${artworkHeight}" style="mask-type:alpha">${offsetUse(`offset-${i}-gap`, 'white')}</mask>`).join('')) : ''}
+    ${mixedArtist ? `<linearGradient id="mixed-address-gradient" gradientUnits="userSpaceOnUse" x1="${f.x}" y1="-900" x2="${f.x}" y2="2700"><stop offset="0" stop-color="${cols[0]}"/><stop offset="1" stop-color="${cols[1] || '#ffffff'}"/></linearGradient>` : ''}
+    ${addressFill ? `<mask id="address-ink" maskUnits="userSpaceOnUse" x="0" y="0" width="1200" height="${artworkHeight}" style="mask-type:alpha">${addressArtwork}</mask>` : ''}
+    <g id="artwork-shape" fill="white" stroke="none"${vectorPaths ? '' : ' filter="url(#solidify)"'}>${vectorPaths ? `<path d="${vectorArtwork}" fill-rule="nonzero"/>` : joinTypeToFrame ? '<use href="#frame-joined"/>' : borderShape + items.map(i=>i('fill="white" stroke="none"')).join('')}</g>
+    ${hasOffset && !vectorPaths ? `<g id="offset-shape" fill="white" stroke="none" filter="url(#solidify)">${joinTypeToFrame ? '<use href="#frame-joined"/>' : fallbackOffsetSource}</g>` : ''}
+    <mask id="lt" maskUnits="userSpaceOnUse" x="0" y="0" width="1200" height="${artworkHeight}" style="mask-type:alpha"><use href="#artwork-shape"/></mask></defs>
+    <defs data-preview-layer="texture-clips">
+    <clipPath id="postcard-edge"><rect width="1200" height="${POSTCARD_HEIGHT}" rx="0"/></clipPath>
+    <clipPath id="cd"><rect x="${kl}" y="${kl}" width="${1200-2*kl}" height="${artworkHeight-2*kl}"/></clipPath>
+    </defs>
+    <defs data-preview-layer="grain-defs">
+    <filter id="print-noise" x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="sRGB">
+      <feTurbulence type="fractalNoise" baseFrequency=".72" numOctaves="3" seed="${S.seed + 1}" stitchTiles="stitch"/>
+      <feColorMatrix type="saturate" values="0"/>
+    </filter>
+    </defs>
+    <defs data-preview-layer="finish-defs">
+      <filter id="postcard-finish" filterUnits="userSpaceOnUse" x="0" y="0" width="${POSTCARD_WIDTH}" height="${POSTCARD_HEIGHT}" color-interpolation-filters="sRGB">
+        <feColorMatrix type="saturate" values="1.2" result="saturated"/>
+        ${applyPaperFinish && paperTexture ? `<feImage href="${esc(paperTexture)}" x="0" y="0" width="${POSTCARD_WIDTH}" height="${POSTCARD_HEIGHT}" preserveAspectRatio="xMidYMid slice" result="paper"/>
+        <feComponentTransfer in="paper" result="paper-30"><feFuncA type="linear" slope="0.3"/></feComponentTransfer>
+        <feBlend in="paper-30" in2="saturated" mode="soft-light"/>` : ''}
+      </filter>
+    </defs>
+    <g clip-path="url(#postcard-edge)" filter="url(#postcard-finish)">
+    <g data-preview-layer="artwork" transform="${artworkTransform}">
+    <rect width="1200" height="${artworkHeight}" fill="${S.colorStyle === 'offsetFull' ? 'url(#offset-background)' : '#fff'}"/>
+    <g>
+    ${hasOffset || ['screenprint', 'hybrid', 'graphic', 'anchored', 'bitmap'].includes(S.colorStyle) ? `
+      <rect x="${kl}" y="${kl}" width="${1200-2*kl}" height="${artworkHeight-2*kl}" fill="${hasGradientBackground ? 'url(#offset-background)' : !['screenprint', 'offset'].includes(S.colorStyle) ? 'url(#B)' : cols[1] || '#fffdf5'}"/>
+      ${hasOffset ? `<g${S.colorStyle === 'offsetFull' ? '' : ' clip-path="url(#cd)"'}>${offsetArtwork}${directArtworkEdge}</g>` : '<use href="#artwork-shape" filter="url(#type-outline)"/>'}
+      <g mask="url(#lt)"><rect width="1200" height="${artworkHeight}" fill="${letterFill}"/></g>
+      ${addressFill ? `<g${vectorPaths ? ' mask="url(#lt)"' : ''}><rect width="1200" height="${artworkHeight}" fill="${addressFill}" mask="url(#address-ink)"/></g>` : ''}
+      ${S.colorStyle === 'screenprint' ? items.filter(render => render.addressInk).map(render => render(`fill="${cols[2] || cols[0]}" stroke="none"`)).join('') : ''}
+    ` : `
+      <g clip-path="url(#cd)"><rect x="-80" y="-80" width="1360" height="1960" fill="url(#A)" filter="url(#gr)"/></g>
+      <g clip-path="url(#fr)"><rect x="${f.x-80}" y="${f.y-80}" width="${f.w+160}" height="${f.h+160}" fill="url(#B)" filter="url(#gr)"/></g>
+      ${hasOffset ? `<g${S.colorStyle === 'offsetFull' ? '' : ' clip-path="url(#cd)"'}>${offsetArtwork}</g>` : '<use href="#artwork-shape" filter="url(#type-outline)"/>'}
+      <g mask="url(#lt)"><rect x="-80" y="-80" width="1360" height="1960" fill="url(#A)" filter="url(#gr)"/></g>
+    `}
+    </g>
+    ${!usesArtistFill && S.ownership === 'independent' ? `<rect x="${kl + 3}" y="${kl + 3}" width="${1200 - 2 * kl - 6}" height="${1800 - 2 * kl - 6}" fill="none" stroke="${separateTypeColor ? artistTypeFill : cols[1] || '#ffffff'}" stroke-width="4" pointer-events="none"/>` : ''}
+    ${footer(separateTypeColor || usesArtistFill ? artistTypeFill : k)}
+    </g>
+    <g data-preview-layer="status">
+    ${statusBorder ? `<rect x="${statusBorderInset}" y="${statusBorderInset}" width="${1200 - 2 * statusBorderInset}" height="${POSTCARD_HEIGHT - 2 * statusBorderInset}" fill="none" stroke="${statusBorderColor}" stroke-width="${statusBorder}"/>` : ''}
+    </g>
+    <g data-preview-layer="grain-and-scan" transform="${artworkTransform}">
+    ${S.grain > 0 ? `<g clip-path="url(#cd)" pointer-events="none" style="mix-blend-mode:multiply" opacity="${Math.min(120, Math.max(0, S.grain)) / 120 * .28}"><rect width="1200" height="${artworkHeight}" filter="url(#print-noise)"/></g>` : ''}
+    ${screenTexture ? `<image href="${esc(screenTexture)}" x="0" y="0" width="1200" height="${artworkHeight}" preserveAspectRatio="xMidYMid slice" opacity="0.6" style="mix-blend-mode:screen"/>` : ''}
+    </g>
+    <g data-preview-layer="labels-and-borders">
+    ${ownershipBorder ? `<path d="M 0 0 H 1200 V ${POSTCARD_HEIGHT} H 0 Z M ${ownershipBorder} ${ownershipBorder} H ${1200 - ownershipBorder} V ${POSTCARD_HEIGHT - ownershipBorder} H ${ownershipBorder} Z" fill="${cols[1] || '#fff'}" fill-rule="evenodd"/>` : ''}
+    ${municipalOutline ? `<rect x="${municipalInset}" y="${municipalInset}" width="${1200 - 2 * municipalInset}" height="${POSTCARD_HEIGHT - 2 * municipalInset}" fill="none" stroke="${cols[1] || '#fff'}" stroke-width="${municipalStroke}"/>` : ''}
+    ${showBottomLabels ? bottomLabels(labelLeft, labelRight, labelInset, cols, labelBackgrounds) : ''}
+    </g>
+    <g data-preview-layer="highlight">
+    ${highlightTexture ? `<defs><filter id="white-texture-blur"><feGaussianBlur stdDeviation="5" edgeMode="duplicate"/></filter></defs>
+    <image href="${esc(highlightTexture)}" width="1200" height="${POSTCARD_HEIGHT}" preserveAspectRatio="xMidYMid slice" filter="url(#white-texture-blur)" opacity="0.3" style="mix-blend-mode:soft-light" pointer-events="none"/>` : ''}
+    </g>
+    </g>
+    </svg>`;
+    }
+
+    /* ================= UI ================= */
+    const draftKey = 'music-venues-postcard-draft-v1';
+    function readDraft() {
+      try {
+        const draft = JSON.parse(sessionStorage.getItem(draftKey));
+        if (draft && typeof draft.name === 'string' && typeof draft.addr === 'string' &&
+            typeof draft.hood === 'string' && Number.isFinite(draft.cap) &&
+            Number.isFinite(draft.ticketPrice) && VENUE_TYPES[draft.type] &&
+            Array.isArray(draft.genres) && draft.genres.length &&
+            draft.genres.every(genre => Number.isInteger(genre) && GENRES[genre])) return draft;
+      } catch {
+        // Storage may be unavailable when the page is opened directly.
+      }
+      return null;
+    }
+
+    const postcardRasterSize = {width: POSTCARD_WIDTH, height: POSTCARD_HEIGHT};
+    const previewRasterSize = {
+      width: Math.round(POSTCARD_WIDTH * .8),
+      height: Math.round(POSTCARD_HEIGHT * .8)
+    };
+    const previewCanvas = document.createElement('canvas');
+    previewCanvas.width = previewRasterSize.width;
+    previewCanvas.height = previewRasterSize.height;
+    previewCanvas.setAttribute('role', 'img');
+    let previewTimer = null;
+    let previewRevision = 0;
+    let renderedState = null;
+
+    async function decodePostcard(size) {
+      const url = URL.createObjectURL(new Blob([build(false, size)], {type: 'image/svg+xml'}));
+      try {
+        const image = new Image();
+        image.src = url;
+        await image.decode();
+        return image;
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    }
+
+    function updatePreview(markup) {
+      const preview = $('pv');
+      const current = preview.firstElementChild;
+      if (current?.localName !== 'svg') {
+        preview.innerHTML = markup;
+        return;
+      }
+
+      const template = document.createElement('template');
+      template.innerHTML = markup;
+      const next = template.content.firstElementChild;
+      const updateLayer = name => {
+        const selector = `[data-preview-layer="${name}"]`;
+        const previous = current.querySelector(selector);
+        const incoming = next.querySelector(selector);
+        if (!previous.isEqualNode(incoming)) previous.replaceWith(incoming);
+      };
+      for (const name of ['artwork-defs', 'texture-clips', 'grain-defs', 'finish-defs', 'artwork', 'status',
+        'labels-and-borders', 'highlight']) updateLayer(name);
+
+      const grainSelector = '[data-preview-layer="grain-and-scan"]';
+      const previousGrain = current.querySelector(grainSelector);
+      const incomingGrain = next.querySelector(grainSelector);
+      if (previousGrain.innerHTML !== incomingGrain.innerHTML) {
+        previousGrain.replaceWith(incomingGrain);
+      } else if (previousGrain.getAttribute('transform') !== incomingGrain.getAttribute('transform')) {
+        previousGrain.setAttribute('transform', incomingGrain.getAttribute('transform'));
+      }
+    }
+    const draw = (saveDraft = true, delay = 0) => {
+      if (saveDraft) {
+        try {
+          sessionStorage.setItem(draftKey, JSON.stringify(S));
+        } catch {
+          // Keep editing available when storage is unavailable.
+        }
+      }
+      if (previewTimer !== null) clearTimeout(previewTimer);
+      const revision = ++previewRevision;
+      previewTimer = setTimeout(async () => {
+        previewTimer = null;
+        await postcardAssetsReady;
+        if (revision !== previewRevision) return;
+
+        const status = $('previewStatus');
+        const state = JSON.stringify(S);
+        try {
+          if (state !== renderedState) {
+            try {
+              const image = await decodePostcard(previewRasterSize);
+              if (revision !== previewRevision) return;
+              const context = previewCanvas.getContext('2d');
+              context.clearRect(0, 0, previewCanvas.width, previewCanvas.height);
+              context.drawImage(image, 0, 0);
+              previewCanvas.setAttribute('aria-label', S.name.trim() || 'Postcard');
+              if (previewCanvas.parentElement !== $('pv')) $('pv').replaceChildren(previewCanvas);
+            } catch (error) {
+              if (revision !== previewRevision) return;
+              console.warn('Using SVG preview after rasterization failed:', error);
+              updatePreview(build(true));
+            }
+            renderedState = state;
+          }
+          status.hidden = true;
+          status.textContent = '';
+        } catch (error) {
+          console.error('Postcard preview failed:', error);
+          status.textContent = 'The preview couldn’t update. Your edits are still in the editor.';
+          status.hidden = false;
+        }
+        msgs();
+      }, delay);
+    };
+    // Spreadsheet addresses use nonbreaking spaces to group words into one slot.
+    const addressSlots = address => address.trim().split(/[^\S\u00a0]+/).filter(Boolean);
+
+    function msgs() {
+      const status = $('msg');
+      status.textContent = err;
+      status.hidden = !err;
+    }
+    const BASE_CAPACITY_MAX = 40000, CAPACITY_MAX = 250000;
+    const BASE_CAPACITY_STEPS = 1000, EXTRA_CAPACITY_STEPS = 255;
+    const MAX_EXTRA_CAPACITY_OUTLINES = 8;
+    const extraCapacityProgress = capacity =>
+      Math.log(capacity / BASE_CAPACITY_MAX) / Math.log(CAPACITY_MAX / BASE_CAPACITY_MAX);
+    // Keep the original slider mapping through 40,000 and append a logarithmic range.
+    const capFromT = t => t <= BASE_CAPACITY_STEPS
+      ? Math.round(30 * Math.pow(BASE_CAPACITY_MAX / 30, t / BASE_CAPACITY_STEPS))
+      : Math.round(BASE_CAPACITY_MAX * Math.pow(CAPACITY_MAX / BASE_CAPACITY_MAX,
+        (t - BASE_CAPACITY_STEPS) / EXTRA_CAPACITY_STEPS));
+    const tFromCap = c => Math.round(Math.log(Math.min(c, BASE_CAPACITY_MAX) / 30) /
+      Math.log(BASE_CAPACITY_MAX / 30) * BASE_CAPACITY_STEPS);
+    const capacitySliderPosition = c => c <= BASE_CAPACITY_MAX ? tFromCap(c)
+      : BASE_CAPACITY_STEPS + Math.round(extraCapacityProgress(c) * EXTRA_CAPACITY_STEPS);
+    const offsetCountFromCap = c => {
+      const baseCount = 1 + Math.floor(9 * Math.max(0, tFromCap(c) / BASE_CAPACITY_STEPS));
+      return c <= BASE_CAPACITY_MAX ? baseCount
+        : baseCount + Math.ceil(MAX_EXTRA_CAPACITY_OUTLINES * extraCapacityProgress(Math.min(c, CAPACITY_MAX)));
+    };
+    const capacityFormat = new Intl.NumberFormat('en-US');
+    const priceFormat = new Intl.NumberFormat('en-US', {maximumFractionDigits: 2});
+    const categories = [
+      ['artistType', [['local', 'Local'], ['touring', 'Touring'], ['mixed', 'Mixed']]],
+      ['ownership', [['independent', 'Independent'], ['municipal', 'Municipal'], ['corporate', 'Corporate']]],
+      ['venueStatus', [['Open!', 'Open'], ['For Sale / At Risk', 'At Risk'], ['Saved', 'Saved']]]
+    ];
+    const venueTypeOrder = [1, 0, 2, 4, 13, 3, 6, 5];
+    const venueTypeLabels = {0: 'Music Club', 1: 'Nightclub', 2: 'Concert Hall', 5: 'Multipurpose'};
+    const genreLabels = ['Pop', 'Rock', 'Hip-Hop', 'Punk', 'Experimental', 'Classical',
+      'Electronic', 'Jazz', 'Latin', 'Blues', 'R&B/Soul', 'Folk'];
+    const genreOrder = [0, 1, 7, 4, 3, 11, 9, 10, 5, 8, 2, 6];
+    const optionButton = (index, label) =>
+      `<button type="button" class="chip" data-index="${index}" aria-pressed="false">${label}</button>`;
+    $('type').innerHTML = venueTypeOrder.map(i => optionButton(i, venueTypeLabels[i] ?? VENUE_TYPES[i][0])).join('');
+    $('gen').innerHTML = genreOrder.map(i => optionButton(i, genreLabels[i])).join('');
+    for (const [id, options] of categories) {
+      $(id).innerHTML = options.map(([, label], i) => optionButton(i, label)).join('');
+    }
+
+    function syncButtons() {
+      const groups = [['type', [S.type]], ['gen', S.genres],
+        ...categories.map(([id, options]) => [id, [options.findIndex(([value]) => value === S[id])]])];
+      for (const [id, selected] of groups) {
+        for (const button of $(id).children) {
+          button.setAttribute('aria-pressed', String(selected.includes(Number(button.dataset.index))));
+        }
+      }
+    }
+
+    function bindOptions(id, select) {
+      $(id).addEventListener('click', event => {
+        const button = event.target.closest('button');
+        if (!button || !select(Number(button.dataset.index))) return;
+        syncButtons();
+        draw();
+      });
+    }
+    bindOptions('type', index => {
+      S.type = index;
+      return true;
+    });
+    bindOptions('gen', index => {
+      const selected = S.genres.includes(index);
+      const message = selected && S.genres.length === 1 ? 'Keep at least one genre selected.'
+        : !selected && S.genres.length === 3 ? 'Choose up to three genres.' : '';
+      const status = $('genreStatus');
+      status.textContent = message;
+      status.hidden = !message;
+      if (message) return false;
+      if (selected) S.genres = S.genres.filter(genre => genre !== index);
+      else S.genres.push(index);
+      return true;
+    });
+    for (const [id, options] of categories) {
+      bindOptions(id, index => {
+        S[id] = options[index][0];
+        return true;
+      });
+    }
+
+    function presetRange(key, fallback) {
+      const values = venuePresets.map(postcard => postcard[key]).filter(Number.isFinite);
+      return values.length ? [Math.min(...values), Math.max(...values)] : fallback;
+    }
+
+    const [openedMin, openedMax] = presetRange('opened', [YEAR - 200, YEAR]);
+    const [capacityMin, capacityMax] = presetRange('cap', [30, CAPACITY_MAX]);
+    const [priceMin, priceMax] = presetRange('ticketPrice', [0, 250]);
+    const minCapacityPosition = capacitySliderPosition(capacityMin);
+    const maxCapacityPosition = capacitySliderPosition(capacityMax);
+    const formatPriceBound = value => value === 0 ? 'Free' : `$${priceFormat.format(value)}`;
+    const openEndedPrice = typeof POSTCARD_PRICE_MAX_IS_OPEN_ENDED !== 'undefined' &&
+      POSTCARD_PRICE_MAX_IS_OPEN_ENDED;
+
+    $('opened').min = $('openedMin').textContent = openedMin;
+    $('opened').max = $('openedMax').textContent = openedMax;
+    $('cr').min = minCapacityPosition;
+    $('cr').max = maxCapacityPosition;
+    $('capacityMin').textContent = capacityFormat.format(capacityMin);
+    $('capacityMax').textContent = capacityFormat.format(capacityMax);
+    $('ticketPrice').min = priceMin;
+    $('ticketPrice').max = priceMax;
+    $('priceMin').textContent = formatPriceBound(priceMin);
+    $('priceMax').textContent = formatPriceBound(priceMax) + (openEndedPrice ? '+' : '');
+
+    function capacityFromSlider(position) {
+      if (position === minCapacityPosition) return capacityMin;
+      if (position === maxCapacityPosition) return capacityMax;
+      return capFromT(position);
+    }
+
+    const numericControls = [
+      ['opened', 'openedValue', openedMin, openedMax, 0, () => S.opened ?? YEAR - S.years,
+        value => { S.opened = value; S.years = Math.max(1, YEAR - value); }, value => value, value => value, String],
+      ['cr', 'capacityValue', capacityMin, capacityMax, 0, () => S.cap,
+        value => S.cap = value, capacityFromSlider, capacitySliderPosition, value => capacityFormat.format(value)],
+      ['ticketPrice', 'ticketPriceValue', priceMin, priceMax, 2, () => S.ticketPrice,
+        value => S.ticketPrice = value, value => value, value => value, value => priceFormat.format(value)]
+    ];
+    function syncNumbers() {
+      for (const [id, fieldId, , , , read, , , toSlider, format] of numericControls) {
+        const value = read();
+        $(id).value = toSlider(value);
+        $(fieldId).value = format(value);
+        $(id).setAttribute('aria-valuetext', format(value));
+      }
+    }
+    for (const [id, fieldId, min, max, precision, read, write, fromSlider, , format] of numericControls) {
+      const slider = $(id), field = $(fieldId);
+      slider.addEventListener('input', () => {
+        write(fromSlider(slider.valueAsNumber));
+        field.value = format(read());
+        slider.setAttribute('aria-valuetext', field.value);
+        draw(true, 90);
+      });
+      slider.addEventListener('change', () => draw());
+      field.addEventListener('change', () => {
+        const raw = field.value.trim().replace(/,/g, '');
+        if (/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(raw) && Number.isFinite(Number(raw))) {
+          const scale = 10 ** precision;
+          write(Math.round(Math.max(min, Math.min(max, Number(raw))) * scale) / scale);
+          draw();
+        }
+        syncNumbers();
+      });
+      field.addEventListener('keydown', event => {
+        if (event.key === 'Enter') field.blur();
+      });
+    }
+    for (const [id, key] of [['name', 'name'], ['addr', 'addr']]) {
+      $(id).addEventListener('input', event => {
+        S[key] = event.target.value;
+        draw(true, 90);
+      });
+    }
+
+    const load = postcard => {
+      S = {...DEF, ...postcard, genres: [...postcard.genres]};
+      updateNeighborhoodCoordinates(postcard);
+      $('name').value = S.name;
+      $('addr').value = S.addr;
+      $('genreStatus').hidden = true;
+      syncNumbers();
+      syncButtons();
+      draw();
+    };
+    $('shuffle').disabled = venuePresets.length < 2;
+    $('shuffle').onclick = () => {
+      const postcard = randomPostcard(venuePresets.filter(venue => venue.name !== S.name));
+      if (postcard) load(postcard);
+    };
+    const savePostcard = (blob, filename) => {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = filename;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    };
+    // Validated snapshot of data/Neighborhood Locations  - Sheet1.csv.
+    // Embedded so neighborhood lookup also works when index.html is opened directly.
+    const NEIGHBORHOOD_LOCATIONS = [
+  {
+    "name": "Bayview",
+    "latitude": 37.7296,
+    "longitude": -122.3924
+  },
+  {
+    "name": "Bernal Heights",
+    "latitude": 37.7412,
+    "longitude": -122.4148
+  },
+  {
+    "name": "Castro",
+    "latitude": 37.7609,
+    "longitude": -122.435
+  },
+  {
+    "name": "Civic Center",
+    "latitude": 37.7793,
+    "longitude": -122.4193
+  },
+  {
+    "name": "Crocker/Amazon/Excelsior",
+    "latitude": 37.7217,
+    "longitude": -122.4316
+  },
+  {
+    "name": "Dogpatch",
+    "latitude": 37.7591,
+    "longitude": -122.3895
+  },
+  {
+    "name": "Fillmore",
+    "latitude": 37.7839,
+    "longitude": -122.4335
+  },
+  {
+    "name": "Financial District/SoMa",
+    "latitude": 37.787,
+    "longitude": -122.401
+  },
+  {
+    "name": "Glen Park",
+    "latitude": 37.733,
+    "longitude": -122.433
+  },
+  {
+    "name": "Golden Gate Park",
+    "latitude": 37.7694,
+    "longitude": -122.4862
+  },
+  {
+    "name": "Haight-Ashbury",
+    "latitude": 37.7692,
+    "longitude": -122.4481
+  },
+  {
+    "name": "Hayes Valley",
+    "latitude": 37.7764,
+    "longitude": -122.4242
+  },
+  {
+    "name": "Ingleside",
+    "latitude": 37.7219,
+    "longitude": -122.4528
+  },
+  {
+    "name": "Inner Richmond",
+    "latitude": 37.7801,
+    "longitude": -122.4662
+  },
+  {
+    "name": "Lake Merced",
+    "latitude": 37.728,
+    "longitude": -122.4938
+  },
+  {
+    "name": "Little Saigon",
+    "latitude": 37.7833,
+    "longitude": -122.4167
+  },
+  {
+    "name": "Lower Haight",
+    "latitude": 37.7721,
+    "longitude": -122.4312
+  },
+  {
+    "name": "Marina",
+    "latitude": 37.803,
+    "longitude": -122.4368
+  },
+  {
+    "name": "Mid-Market",
+    "latitude": 37.7813,
+    "longitude": -122.4112
+  },
+  {
+    "name": "Mission",
+    "latitude": 37.7599,
+    "longitude": -122.4191
+  },
+  {
+    "name": "Mission Bay",
+    "latitude": 37.7721,
+    "longitude": -122.3942
+  },
+  {
+    "name": "Mission/Bernal",
+    "latitude": 37.7505,
+    "longitude": -122.4168
+  },
+  {
+    "name": "Nob Hill",
+    "latitude": 37.793,
+    "longitude": -122.4161
+  },
+  {
+    "name": "Noe Valley",
+    "latitude": 37.7502,
+    "longitude": -122.4337
+  },
+  {
+    "name": "NOPA",
+    "latitude": 37.7749,
+    "longitude": -122.4427
+  },
+  {
+    "name": "North Beach",
+    "latitude": 37.8003,
+    "longitude": -122.4102
+  },
+  {
+    "name": "Outer Sunset",
+    "latitude": 37.7535,
+    "longitude": -122.4952
+  },
+  {
+    "name": "Potrero Hill",
+    "latitude": 37.7566,
+    "longitude": -122.4011
+  },
+  {
+    "name": "Presidio",
+    "latitude": 37.7989,
+    "longitude": -122.4662
+  },
+  {
+    "name": "Richmond",
+    "latitude": 37.7806,
+    "longitude": -122.4706
+  },
+  {
+    "name": "SoMa",
+    "latitude": 37.7772,
+    "longitude": -122.4111
+  },
+  {
+    "name": "SoMa/Union Square",
+    "latitude": 37.7855,
+    "longitude": -122.4075
+  },
+  {
+    "name": "Sunset",
+    "latitude": 37.7535,
+    "longitude": -122.4952
+  },
+  {
+    "name": "Tenderloin",
+    "latitude": 37.7847,
+    "longitude": -122.4141
+  },
+  {
+    "name": "Theater District",
+    "latitude": 37.7868,
+    "longitude": -122.4104
+  },
+  {
+    "name": "Union Square",
+    "latitude": 37.7879,
+    "longitude": -122.4075
+  },
+  {
+    "name": "Union Square/Downtown",
+    "latitude": 37.7875,
+    "longitude": -122.4055
+  },
+  {
+    "name": "Union Square/Tenderloin",
+    "latitude": 37.7863,
+    "longitude": -122.4108
+  },
+  {
+    "name": "Upper Market",
+    "latitude": 37.7617,
+    "longitude": -122.4351
+  }
+];
+    const normalizeNeighborhood = value => value.normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase().replace(/[^a-z0-9]/g, '');
+    const neighborhoodIndex = new Map(NEIGHBORHOOD_LOCATIONS.map(row => [normalizeNeighborhood(row.name), row]));
+    function updateNeighborhoodCoordinates({latitude, longitude} = {}) {
+      const match = neighborhoodIndex.get(normalizeNeighborhood(S.hood));
+      S.latitude = latitude ?? match?.latitude ?? null;
+      S.longitude = longitude ?? match?.longitude ?? null;
+    }
+    async function setPngPrintResolution(blob, dpi) {
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      const png = new DataView(bytes.buffer);
+      const pixelsPerMeter = Math.round(dpi / 0.0254);
+      const chunk = new Uint8Array(21);
+      const fields = new DataView(chunk.buffer);
+      const physicalDimensions = 0x70485973; // pHYs
+      fields.setUint32(0, 9);
+      fields.setUint32(4, physicalDimensions);
+      fields.setUint32(8, pixelsPerMeter);
+      fields.setUint32(12, pixelsPerMeter);
+      chunk[16] = 1; // Metres
+      let crc = 0xffffffff;
+      for (const byte of chunk.subarray(4, 17)) {
+        crc ^= byte;
+        for (let bit = 0; bit < 8; bit++) {
+          crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
+        }
+      }
+      fields.setUint32(17, crc ^ 0xffffffff);
+
+      const headerEnd = 8 + 12 + png.getUint32(8);
+      const parts = [bytes.subarray(0, headerEnd), chunk];
+      for (let offset = headerEnd; offset < bytes.length;) {
+        const end = offset + 12 + png.getUint32(offset);
+        if (png.getUint32(offset + 4) !== physicalDimensions) {
+          parts.push(bytes.subarray(offset, end));
+        }
+        offset = end;
+      }
+      return new Blob(parts, {type: 'image/png'});
+    }
+    $('png').onclick = async () => {
+      const button = $('png');
+      button.disabled = true;
+      button.textContent = 'Preparing PNG…';
+      try {
+        await postcardAssetsReady;
+        const filename = (S.name.replace(/\W+/g, '-') || 'postcard') + '.png';
+        const image = await decodePostcard(postcardRasterSize);
+
+        const canvas = document.createElement('canvas');
+        canvas.width = postcardRasterSize.width;
+        canvas.height = postcardRasterSize.height;
+        canvas.getContext('2d').drawImage(image, 0, 0);
+        const png = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+        if (!png) throw new Error('PNG encoding failed');
+        savePostcard(await setPngPrintResolution(png, 300), filename);
+        err = '';
+      } catch (error) {
+        console.error('Postcard export failed:', error);
+        err = 'Could not export the PNG. Please try again.';
+      } finally {
+        button.disabled = false;
+        button.textContent = 'Download PNG';
+        msgs();
+      }
+    };
+    // Load the local licensed display font so exported lettering is portable paths.
+    async function loadLocalDisplayFont() {
+      try {
+        const response = await fetch('fonts/manicotti-regular-testing.otf');
+        if (!response.ok) throw new Error('Font unavailable');
+        const font = opentype.parse(await response.arrayBuffer());
+        if (!DF) DF = font;
+        if (err.includes('Adobe Fonts Manicotti') || err.includes('Manicotti did not load')) err = '';
+      } catch {
+        // Direct file access may block fetch. The preview can still use a fallback font.
+      }
+    }
+    const bottomLabelFontReady = fetch('fonts/ABC%20ROM/ABCROMTrial-Regular.otf').then(response => {
+      if (!response.ok) throw new Error('ABC ROM Trial Regular unavailable');
+      return response.arrayBuffer();
+    }).then(bytes => {
+      bottomLabelFont = opentype.parse(bytes);
+    }).catch(() => {
+      // The SVG text fallback keeps bottom labels available without the local font.
+    });
+    const browserFontsReady = Promise.all([document.fonts.load('400 100px manicotti'),
+      document.fonts.load('400 40px "Roboto Condensed"')]).then(([fonts]) => {
+      if (!fonts.length && !DF) {
+        err = 'Manicotti did not load from Adobe Fonts. The preview is using the fallback font.';
+      }
+    }).catch(() => {
+      if (!DF) err = 'Could not load Adobe Fonts Manicotti. The preview is using the fallback font.';
+    });
+    const postcardAssetsReady = Promise.all([postcardTextureReady, loadLocalDisplayFont(), bottomLabelFontReady, browserFontsReady]);
+    load(readDraft() ?? randomPostcard(venuePresets) ?? DEF);
+    </script>
+  </body>
+</html>
