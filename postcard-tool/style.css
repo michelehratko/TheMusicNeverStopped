@@ -255,4 +255,19 @@ input[type=range]::-moz-range-thumb {
     gap: clamp(32px, 5vw, 100px);
     grid-template-columns: minmax(0, 640px) minmax(0, var(--postcard-width));
   }
+
+  [data-postcard-embed] .primary { gap: 14px; }
+  [data-postcard-embed] .tool-intro { margin-bottom: 0; }
+  [data-postcard-embed] .tool-intro p { max-width: 500px; }
+  [data-postcard-embed] .control-section { gap: 7px; }
+  [data-postcard-embed] .text-field { gap: 3px; }
+  [data-postcard-embed] .numeric-controls { margin-top: 0; gap: 7px; }
+  [data-postcard-embed] #music-heading ~ fieldset + fieldset { margin-top: 2px; }
+}
+
+@media (min-width: 941px) and (pointer: fine) {
+  [data-postcard-embed] .chips { row-gap: 1px; }
+  [data-postcard-embed] .chip { min-height: 20px; }
+  [data-postcard-embed] .entry { height: 27px; }
+  [data-postcard-embed] input[type=range] { height: 16px; margin-top: 1px; }
 }

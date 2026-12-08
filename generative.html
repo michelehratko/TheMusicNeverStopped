@@ -348,7 +348,7 @@
 
     function sizePostcard() {
       if (!embeddedApp) return;
-      const postcardHeight = Math.min(window.innerHeight * 0.6, 640);
+      const postcardHeight = Math.min(window.innerHeight * 0.7, 720);
       embeddedApp.style.setProperty('--postcard-width', (postcardHeight * 1200 / 1830) + 'px');
       fitGenerator();
     }
