@@ -439,11 +439,11 @@ body.has-sidebar:not(.sidebar-open) .poster-wall {
 
 @media (min-width: 1440px) {
   :root {
-    --nav-height: 76px;
+    --nav-height: 84px;
   }
 
   .nav-bar {
-    padding-top: 32px;
+    padding-top: 40px;
   }
 }
 
@@ -493,11 +493,9 @@ body.has-sidebar:not(.sidebar-open) .poster-wall {
 }
 
 .system-intro {
-  max-width: 32em;
-  margin-bottom: clamp(12px, 1.2vw, 20px);
+  margin-bottom: clamp(20px, 2vw, 32px);
 }
 
-.system-intro h2,
 .system-copy h3,
 .system-copy h4 {
   font-weight: 500;
@@ -505,8 +503,9 @@ body.has-sidebar:not(.sidebar-open) .poster-wall {
 
 .system-intro h2 {
   scroll-margin-top: 80px;
-  margin: 0 0 0.4em;
+  margin: 0;
   font-size: clamp(18px, 1.25vw, 21px);
+  font-weight: 700;
 }
 
 .system-guide p,
